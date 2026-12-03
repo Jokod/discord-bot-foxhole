@@ -1,4 +1,4 @@
-const { SlashCommandBuilder, PermissionFlagsBits } = require('discord.js');
+const { SlashCommandBuilder, PermissionFlagsBits, InteractionContextType } = require('discord.js');
 const { NotificationSubscription } = require('../../../data/models.js');
 const Translate = require('../../../utils/translations.js');
 const { v2Text } = require('../../../utils/componentsV2.js');
@@ -32,6 +32,7 @@ module.exports = {
 	init: true,
 	data: new SlashCommandBuilder()
 		.setName('notify')
+		.setContexts(InteractionContextType.Guild)
 		.setNameLocalizations({
 			'es-ES': 'notify',
 			fr: 'notify',

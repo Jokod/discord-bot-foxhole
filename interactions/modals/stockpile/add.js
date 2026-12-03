@@ -2,13 +2,16 @@ const { Stockpile, TrackedMessage } = require('../../../data/models.js');
 const Translate = require('../../../utils/translations.js');
 const { editTrackedOrFallback } = require('../../../utils/trackedMessage.js');
 const { normalizeForDb, formatForDisplay } = require('../../../utils/formatLocation.js');
-const { buildStockpileListPayload } = require('../../embeds/stockpileList.js');
+const {
+	STOCKPILE_MESSAGE_TYPE,
+	buildStockpileListPayload,
+	createStockpileListMatcher,
+} = require('../../embeds/stockpileList.js');
 const { sendToSubscribers } = require('../../../utils/notifications.js');
 const { STOCKPILE_MAX_ACTIVE, STOCKPILE_RESET_DURATION_MS } = require('../../../utils/constants.js');
 const { safeEscapeMarkdown } = require('../../../utils/markdown.js');
 const {
 	v2Text,
-	isComponentsV2Message,
 	sendV2,
 	isDisplayUpdateFailedError,
 } = require('../../../utils/componentsV2.js');
@@ -18,10 +21,7 @@ module.exports = {
 
 	async execute(interaction) {
 		const { client, guild, channelId, user, fields } = interaction;
-		const translations = new Translate(client, guild?.id);
-		if (!guild) {
-			return interaction.reply(v2Text(translations.translate('NO_DM'), { ephemeral: true }));
-		}
+		const translations = new Translate(client, guild.id);
 
 		const validateRegionOrCity = (value) => /^[\p{L}\p{N}_ -]{1,50}$/u.test((value || '').trim());
 		const validateName = (name) => /^[\p{L}\p{N}_ ]{3,50}$/u.test(name);
@@ -43,12 +43,13 @@ module.exports = {
 			return await interaction.reply(v2Text(errors.join('\n'), { ephemeral: true }));
 		}
 
+		await interaction.deferReply({ flags: 64 });
+
 		try {
 			const activeCount = await Stockpile.countDocuments({ server_id: guild.id, deleted: false });
 			if (activeCount >= STOCKPILE_MAX_ACTIVE) {
-				return await interaction.reply(v2Text(
+				return await interaction.editReply(v2Text(
 					translations.translate('STOCKPILE_MAX_REACHED', { max: STOCKPILE_MAX_ACTIVE }),
-					{ ephemeral: true },
 				));
 			}
 
@@ -74,26 +75,13 @@ module.exports = {
 			});
 
 			const payload = await buildStockpileListPayload(Stockpile, guild.id, translations);
-			const MESSAGE_TYPE = 'stockpile_list';
-			const expectedListTitle = `🔑 ${translations.translate('STOCKPILE_LIST_CODES')}`;
-			const fallbackMatcher = (msgs) =>
-				msgs.find((m) => {
-					if (m.author?.id !== client.user.id) return false;
-					if (m.embeds?.[0]?.title === expectedListTitle) return true;
-					if (isComponentsV2Message(m)) {
-						const raw = JSON.stringify(m.components ?? []);
-						return raw.includes(expectedListTitle);
-					}
-					return false;
-				}) ?? null;
-
 			try {
 				await editTrackedOrFallback({
 					channel: interaction.channel,
 					serverId: guild.id,
-					messageType: MESSAGE_TYPE,
+					messageType: STOCKPILE_MESSAGE_TYPE,
 					model: TrackedMessage,
-					fallbackMatcher,
+					fallbackMatcher: createStockpileListMatcher(client, translations),
 					editPayload: payload,
 					fallbackSend: () => sendV2(interaction.channel, payload),
 				});
@@ -101,17 +89,15 @@ module.exports = {
 			catch (err) {
 				if (isDisplayUpdateFailedError(err)) {
 					await Stockpile.deleteOne({ _id: created._id }).catch(() => undefined);
-					return await interaction.reply(v2Text(
+					return await interaction.editReply(v2Text(
 						translations.translate('DISPLAY_UPDATE_FAILED'),
-						{ ephemeral: true },
 					));
 				}
 				throw err;
 			}
 
-			await interaction.reply(v2Text(
+			await interaction.editReply(v2Text(
 				translations.translate('STOCKPILE_CREATE_SUCCESS', { id: nextId }),
-				{ ephemeral: true },
 			));
 			sendToSubscribers(client, guild.id, 'stockpile_activity', (t) => v2Text(
 				t.translate('NOTIFICATION_STOCKPILE_ADDED', {
@@ -125,13 +111,7 @@ module.exports = {
 		}
 		catch (err) {
 			console.error(err);
-			const payload = v2Text(translations.translate('STOCKPILE_CREATE_ERROR'), { ephemeral: true });
-			if (interaction.replied || interaction.deferred) {
-				await interaction.followUp(payload).catch(console.error);
-			}
-			else {
-				await interaction.reply(payload).catch(console.error);
-			}
+			await interaction.editReply(v2Text(translations.translate('STOCKPILE_CREATE_ERROR'))).catch(console.error);
 		}
 	},
 };

@@ -9,10 +9,15 @@ const mockBuildStockpileManagePayload = jest.fn().mockResolvedValue({
 	flags: 64,
 	components: [],
 });
-jest.mock('../../interactions/embeds/stockpileList.js', () => ({
-	buildStockpileListPayload: (...args) => mockBuildStockpileListPayload(...args),
-	buildStockpileManagePayload: (...args) => mockBuildStockpileManagePayload(...args),
-}));
+jest.mock('../../interactions/embeds/stockpileList.js', () => {
+	const actual = jest.requireActual('../../interactions/embeds/stockpileList.js');
+	return {
+		STOCKPILE_MESSAGE_TYPE: actual.STOCKPILE_MESSAGE_TYPE,
+		createStockpileListMatcher: actual.createStockpileListMatcher,
+		buildStockpileListPayload: (...args) => mockBuildStockpileListPayload(...args),
+		buildStockpileManagePayload: (...args) => mockBuildStockpileManagePayload(...args),
+	};
+});
 
 const mockCanAccessStockpileManage = jest.fn();
 jest.mock('../../utils/stockpile-permissions.js', () => ({
@@ -108,12 +113,6 @@ describe('Slash command /stockpile - add|list|manage', () => {
 		const names = (stockpileCommand.data.options ?? []).map((o) => o.name);
 		expect(names).toEqual(['add', 'list', 'manage']);
 		expect(stockpileCommand.data.name_localizations?.fr).toBe('depot');
-	});
-
-	it('répond NO_DM quand guild null (DM)', async () => {
-		const interaction = createInteraction('add', { guild: null });
-		await stockpileCommand.execute(interaction);
-		expect(interaction.reply).toHaveBeenCalledWith(v2Text('NO_DM', { ephemeral: true }));
 	});
 
 	describe('add', () => {

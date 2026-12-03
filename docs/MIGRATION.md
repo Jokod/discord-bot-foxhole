@@ -34,6 +34,7 @@ No Mongo migration script. Backup, deploy, **restart**.
 
 - **Node.js 24 (LTS):** the runtime baseline moves from Node 20 (end of life) to Node 24. The Docker image, CI, `.nvmrc` and `engines` are updated. Self-hosters without Docker must upgrade Node before pulling this release.
 - **Components V2:** order boards and the stockpile list are re-rendered as Components V2 messages on bot startup (existing tracked messages are edited in place). Discord limits V2 messages to 4000 text characters in total and 40 components; FoxBot never truncates, so **Add** on a very full board is rejected with an ephemeral message (see [USAGE.md](USAGE.md#orders-production--front-transfer--scrap)).
+- **Command access:** `/setup` and `/server lang|camp|logs|reset` now require **Manage Server** (`/server infos` stays open). `/setup`, `/server`, `/order`, `/stockpile`, `/notify` and `/operation` are available in servers only (hidden in DMs). If a role other than admins ran `/setup` or `/server` before, grant Manage Server or have an admin run it.
 - **Permissions:** Embed Links is no longer required for boards. View Channel, Send Messages, Read Message History and Manage Messages in the board channel (and its parent category) are.
 - **Dashboard:** now a standalone npm project with a Vue 3 frontend. Run `cd .dashboard && npm install && npm run build` before starting it. The Docker image already contains the build.
 - **Public API (opt-in):** JWT API with `DASHBOARD_API*` flags, see [API.md](API.md). Disabled unless `DASHBOARD_API=1`.

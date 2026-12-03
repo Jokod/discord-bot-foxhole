@@ -1,4 +1,4 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
 const Translate = require('../../../utils/translations.js');
 const { safeEscapeMarkdown } = require('../../../utils/markdown.js');
 const { isValidOperationTitle } = require('../../../utils/operation-text.js');
@@ -9,6 +9,7 @@ module.exports = {
 	init: true,
 	data: new SlashCommandBuilder()
 		.setName('operation')
+		.setContexts(InteractionContextType.Guild)
 		.setNameLocalizations({
 			'es-ES': 'operacion',
 			fr: 'operation',
@@ -41,8 +42,7 @@ module.exports = {
 				.setMinLength(1)
 				.setMaxLength(10)
 				.setRequired(true),
-		)
-		.setDMPermission(false),
+		),
 
 	async execute(interaction) {
 		const title = interaction.options.getString('title').toUpperCase();

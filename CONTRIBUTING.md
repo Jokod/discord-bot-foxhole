@@ -135,13 +135,14 @@ Dashboard (optional): `cd .dashboard && npm install && npm run build`, then `npm
 2. Export an object with the following shape:
 
 ```js
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType } = require('discord.js');
 
 module.exports = {
     init: true, // set to true if the command requires server initialization (/setup)
 
     data: new SlashCommandBuilder()
         .setName('my_command')
+        .setContexts(InteractionContextType.Guild) // servers only; the bot never works in DMs
         .setDescription('Does something useful.'),
 
     async execute(interaction) {
@@ -153,6 +154,8 @@ module.exports = {
 3. The command is automatically loaded at startup — no manual registration needed.
 
 4. If the command requires the server to be initialized (i.e. `/setup` must have been run), set `init: true`.
+
+5. Commands that change server configuration must check `canManageServer(interaction)` from `utils/server-permissions.js` (Manage Server) and reply with `NO_PERMS`. Board and stockpile actions use `utils/order-permissions.js` and `utils/stockpile-permissions.js`. Guild-only commands set `setContexts(InteractionContextType.Guild)`, so handlers can rely on `interaction.guild` being set.
 
 ---
 

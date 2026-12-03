@@ -1,3 +1,4 @@
+const { PermissionFlagsBits, InteractionContextType } = require('discord.js');
 const { getV2Text, MessageFlags } = require('../helpers/v2Payload.js');
 const mockTranslate = jest.fn((key) => key);
 
@@ -66,6 +67,7 @@ describe('Slash command /setup', () => {
 			client,
 			guild,
 			options,
+			member: { permissions: { has: jest.fn().mockReturnValue(overrides.canManage ?? true) } },
 			reply: jest.fn().mockResolvedValue(undefined),
 			...overrides,
 		};
@@ -73,12 +75,24 @@ describe('Slash command /setup', () => {
 
 	it('doit définir correctement les métadonnées de la commande', () => {
 		expect(setupCommand.data.name).toBe('setup');
+		expect(setupCommand.data.default_member_permissions).toBe(String(PermissionFlagsBits.ManageGuild));
+		expect(setupCommand.data.contexts).toEqual([InteractionContextType.Guild]);
 		const options = setupCommand.data.options ?? [];
 		// lang + camp + logs
 		expect(options).toHaveLength(3);
 		expect(options.some((opt) => opt.name === 'lang')).toBe(true);
 		expect(options.some((opt) => opt.name === 'camp')).toBe(true);
 		expect(options.some((opt) => opt.name === 'logs')).toBe(true);
+	});
+
+	it('refuse /setup sans la permission Manage Server', async () => {
+		const interaction = createInteraction({ canManage: false });
+
+		await setupCommand.execute(interaction);
+
+		expect(interaction.reply).toHaveBeenCalledWith(v2Text('NO_PERMS', { ephemeral: true }));
+		expect(ServerModel.findOne).not.toHaveBeenCalled();
+		expect(ServerModel._saveMock).not.toHaveBeenCalled();
 	});
 
 	it('répond SERVER_IS_ALREADY_INIT si le serveur existe déjà', async () => {

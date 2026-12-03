@@ -18,9 +18,14 @@ jest.mock('../../utils/trackedMessage.js', () => ({
 }));
 
 const mockBuildStockpileListPayload = jest.fn();
-jest.mock('../../interactions/embeds/stockpileList.js', () => ({
-	buildStockpileListPayload: (...args) => mockBuildStockpileListPayload(...args),
-}));
+jest.mock('../../interactions/embeds/stockpileList.js', () => {
+	const actual = jest.requireActual('../../interactions/embeds/stockpileList.js');
+	return {
+		STOCKPILE_MESSAGE_TYPE: actual.STOCKPILE_MESSAGE_TYPE,
+		createStockpileListMatcher: actual.createStockpileListMatcher,
+		buildStockpileListPayload: (...args) => mockBuildStockpileListPayload(...args),
+	};
+});
 
 const mockCount = jest.fn();
 const mockFind = jest.fn();
@@ -55,7 +60,7 @@ describe('Modal stockpile add', () => {
 	function interaction(fields, extra = {}) {
 		return {
 			client: { traductions: new Map(), user: { id: 'bot' } },
-			guild: extra.guild === null ? null : { id: 'g1' },
+			guild: { id: 'g1' },
 			channelId: 'c1',
 			channel: {
 				id: 'c1',
@@ -66,18 +71,11 @@ describe('Modal stockpile add', () => {
 				getTextInputValue: (id) => fields[id] ?? '',
 			},
 			reply: jest.fn().mockResolvedValue(undefined),
-			followUp: jest.fn().mockResolvedValue(undefined),
-			replied: false,
-			deferred: false,
+			deferReply: jest.fn().mockResolvedValue(undefined),
+			editReply: jest.fn().mockResolvedValue(undefined),
 			...extra,
 		};
 	}
-
-	it('refuse en DM', async () => {
-		const i = interaction({}, { guild: null });
-		await addModal.execute(i);
-		expect(i.reply).toHaveBeenCalledWith(v2Text('NO_DM', { ephemeral: true }));
-	});
 
 	it('refuse champs invalides', async () => {
 		const i = interaction({
@@ -127,7 +125,8 @@ describe('Modal stockpile add', () => {
 		});
 		await addModal.execute(i);
 		expect(mockCreate).not.toHaveBeenCalled();
-		expect(i.reply).toHaveBeenCalledWith(v2Text('STOCKPILE_MAX_REACHED:15', { ephemeral: true }));
+		expect(i.deferReply).toHaveBeenCalledWith({ flags: 64 });
+		expect(i.editReply).toHaveBeenCalledWith(v2Text('STOCKPILE_MAX_REACHED:15'));
 	});
 
 	it('rollback et DISPLAY_UPDATE_FAILED si edit Discord échoue', async () => {
@@ -144,7 +143,7 @@ describe('Modal stockpile add', () => {
 		await addModal.execute(i);
 		expect(mockCreate).toHaveBeenCalled();
 		expect(mockDeleteOne).toHaveBeenCalledWith({ _id: 'created1' });
-		expect(i.reply).toHaveBeenCalledWith(v2Text('DISPLAY_UPDATE_FAILED', { ephemeral: true }));
+		expect(i.editReply).toHaveBeenCalledWith(v2Text('DISPLAY_UPDATE_FAILED'));
 		expect(sendToSubscribers).not.toHaveBeenCalled();
 	});
 
@@ -159,7 +158,7 @@ describe('Modal stockpile add', () => {
 		});
 		await addModal.execute(i);
 		err.mockRestore();
-		expect(i.reply).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_ERROR', { ephemeral: true }));
+		expect(i.editReply).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_ERROR'));
 	});
 
 	it('crée le stock et met à jour la liste', async () => {
@@ -180,7 +179,9 @@ describe('Modal stockpile add', () => {
 			owner_id: 'u1',
 		}));
 		expect(editTrackedOrFallback).toHaveBeenCalled();
-		expect(i.reply).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_SUCCESS#6', { ephemeral: true }));
+		expect(i.deferReply).toHaveBeenCalledWith({ flags: 64 });
+		expect(i.editReply).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_SUCCESS#6'));
+		expect(i.reply).not.toHaveBeenCalled();
 		expect(sendToSubscribers).toHaveBeenCalled();
 		const factory = sendToSubscribers.mock.calls[0][3];
 		expect(getV2Text(factory({ translate: mockTranslate }))).toContain('NOTIFICATION_STOCKPILE_ADDED');
@@ -211,7 +212,7 @@ describe('Modal stockpile add', () => {
 		});
 		await addModal.execute(i);
 		err.mockRestore();
-		expect(i.reply).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_ERROR', { ephemeral: true }));
+		expect(i.editReply).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_ERROR'));
 	});
 
 	it('met à jour payload V2 si liste non vide', async () => {
@@ -339,6 +340,13 @@ describe('Modal stockpile add', () => {
 		}));
 	});
 
+	it('ne diffère pas la réponse quand la validation échoue', async () => {
+		const i = interaction({ stock_region: '', stock_city: '', stock_name: '', stock_code: '' });
+		await addModal.execute(i);
+		expect(i.deferReply).not.toHaveBeenCalled();
+		expect(i.reply).toHaveBeenCalled();
+	});
+
 	it('traite les champs absents comme vides', async () => {
 		const i = {
 			client: { traductions: new Map(), user: { id: 'bot' } },
@@ -355,19 +363,5 @@ describe('Modal stockpile add', () => {
 		await addModal.execute(i);
 		expect(Number(i.reply.mock.calls[0][0].flags) & MessageFlags.Ephemeral).toBeTruthy();
 		expect(Number(i.reply.mock.calls[0][0].flags) & MessageFlags.IsComponentsV2).toBeTruthy();
-	});
-
-	it('followUp CREATE_ERROR si déjà replied', async () => {
-		mockCreate.mockRejectedValueOnce(new Error('db'));
-		const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-		const i = interaction({
-			stock_region: 'Basin',
-			stock_city: 'Town',
-			stock_name: 'Seaport Alpha',
-			stock_code: '123456',
-		}, { replied: true });
-		await addModal.execute(i);
-		err.mockRestore();
-		expect(i.followUp).toHaveBeenCalledWith(v2Text('STOCKPILE_CREATE_ERROR', { ephemeral: true }));
 	});
 });
