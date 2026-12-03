@@ -1,9 +1,15 @@
 const { Events } = require('discord.js');
-const Logs = require('../utils/logs.js');
+const { writeInteractionLog } = require('../utils/logs.js');
 
 module.exports = {
 	name: Events.InteractionCreate,
 	async execute(interaction) {
-		new Logs(interaction).write();
+		if (interaction.isAutocomplete?.()) return;
+		try {
+			await writeInteractionLog(interaction);
+		}
+		catch (err) {
+			console.error('[Logs] Failed to write interaction log:', err.message);
+		}
 	},
 };

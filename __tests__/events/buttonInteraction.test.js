@@ -109,6 +109,20 @@ describe('buttonInteraction event', () => {
 		consoleSpy.mockRestore();
 	});
 
+	it('répond COMMAND_EXECUTE_ERROR si la lecture du serveur échoue', async () => {
+		mockServerFindOne.mockRejectedValue(new Error('mongo down'));
+		const mockExecute = jest.fn();
+		const interaction = createInteraction();
+		interaction.client.buttonCommands.set('test_button', { execute: mockExecute, init: true });
+		const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+		await buttonInteraction.execute(interaction);
+
+		expect(mockExecute).not.toHaveBeenCalled();
+		expect(interaction.reply).toHaveBeenCalledWith(v2Text('COMMAND_EXECUTE_ERROR', { ephemeral: true }));
+		consoleSpy.mockRestore();
+	});
+
 	it('followUp COMMAND_EXECUTE_ERROR si déjà replied/deferred', async () => {
 		const mockExecute = jest.fn().mockRejectedValue(new Error('Boom'));
 		const followUp = jest.fn().mockResolvedValue(undefined);

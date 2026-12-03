@@ -1,0 +1,33 @@
+# Local development stack: MongoDB only (the bot and dashboard run on the host).
+#   make start        → Mongo + bot (dev token from .env) + dashboard
+#   make dev-stop     → stop everything
+# Data lives in the foxbot-dev-mongo-data volume; `make dev-reset` wipes it.
+# CPUs without AVX: MONGO_IMAGE=mongo:4.4 · Port clash: DEV_MONGO_PORT=27018
+
+name: foxbot-dev
+
+services:
+  mongo:
+    image: ${MONGO_IMAGE:-mongo:7}
+    container_name: foxbot-dev-mongo
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DEV_MONGO_PORT:-27017}:27017"
+    volumes:
+      - type: volume
+        source: mongo-dev-data
+        target: /data/db
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "if command -v mongosh >/dev/null 2>&1; then mongosh --quiet --eval \"db.adminCommand('ping').ok\"; else mongo --quiet --eval \"db.adminCommand('ping').ok\"; fi",
+        ]
+      interval: 5s
+      timeout: 5s
+      start_period: 20s
+      retries: 10
+
+volumes:
+  mongo-dev-data:
+    name: foxbot-dev-mongo-data

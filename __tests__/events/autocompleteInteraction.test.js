@@ -70,6 +70,20 @@ describe('autocompleteInteraction event', () => {
 		expect(interaction.respond).toHaveBeenCalledWith([]);
 	});
 
+	it('répond vide si la lecture du serveur échoue', async () => {
+		const interaction = createInteraction();
+		const mockExecute = jest.fn();
+		interaction.client.autocompleteInteractions.set('stockpile', { execute: mockExecute, init: true });
+		Server.findOne.mockRejectedValue(new Error('mongo down'));
+		const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+		await autocompleteInteraction.execute(interaction);
+
+		expect(mockExecute).not.toHaveBeenCalled();
+		expect(interaction.respond).toHaveBeenCalledWith([]);
+		consoleSpy.mockRestore();
+	});
+
 	it('ne répond pas si interaction déjà responded en erreur', async () => {
 		const interaction = createInteraction();
 		const mockExecute = jest.fn().mockRejectedValue(new Error('Boom'));

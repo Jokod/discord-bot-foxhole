@@ -21,9 +21,35 @@ help: ## Outputs this help screen
 	@grep -E '(^[a-zA-Z0-9_-]+:.*?##.*$$)|(^##)' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}{printf "\033[32m%-30s\033[0m %s\n", $$1, $$2}' | sed -e 's/\[32m##/[33m/'
 
 ## —— Project 🚀  ————————————————————————————————————————————————————————
-start: js-install js-start ## Start the project (Docker, assets build)
+# Development stack: local MongoDB (Docker) + bot with the dev token from .env + dashboard.
+# MONGODB_URL / MONGODB_NAME / APP_ENV are forced below, so .env can keep pointing at Atlas.
+DEV_MONGO_PORT ?= 27017
+DEV_MONGO_URL  ?= mongodb://127.0.0.1:$(DEV_MONGO_PORT)
+DEV_MONGO_NAME ?= foxbot-dev
+COMPOSE_DEV     = DEV_MONGO_PORT=$(DEV_MONGO_PORT) docker compose -f compose.dev.yaml
 
-dev: dev js-install js-dev ## Start the project for development (Docker, assets build)
+start: export APP_ENV = dev
+start: export MONGODB_URL = $(DEV_MONGO_URL)
+start: export MONGODB_NAME = $(DEV_MONGO_NAME)
+start: dev-check dev-mongo js-install dashboard-start js-dev ## Start the dev stack (Mongo, dashboard, bot with auto-reload)
+
+dev: start ## Alias of start
+
+dev-check: # Fail early when the dev bot is not configured
+	@test -f .env || { echo ".env manquant (cp .env.dist .env, token du bot de dev)"; exit 1; }
+	@for key in TOKEN CLIENT_ID TEST_GUILD_ID; do \
+		grep -Eq "^$$key=.+" .env || { echo "$$key manquant dans .env (bot de dev, APP_ENV=dev)"; exit 1; }; \
+	done
+	@docker info >/dev/null 2>&1 || { echo "Docker indisponible (nécessaire pour MongoDB de dev)"; exit 1; }
+
+dev-mongo: ## Start the local dev MongoDB and wait until healthy
+	$(COMPOSE_DEV) up -d --wait mongo
+
+dev-stop: dashboard-stop ## Stop the dev dashboard and MongoDB (data kept)
+	$(COMPOSE_DEV) down
+
+dev-reset: ## Stop the dev MongoDB and delete its data
+	$(COMPOSE_DEV) down --volumes
 
 clean: # Clean
 	rm -rf node_modules
@@ -56,10 +82,10 @@ test-dashboard: ## Run Vue dashboard component tests only (Vitest)
 js-install:
 	$(NPM) install
 
-js-dev: js-install ## Rebuild assets for the dev env
+js-dev: ## Run the bot with auto-reload
 	$(NPM) run dev
 
-js-start: ## Build assets for production
+js-start: ## Run the bot (production)
 	$(NPM) run start
 
 ## —— Deploy 🚀 ————————————————————————————————————————————————————————————————

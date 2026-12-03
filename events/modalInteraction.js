@@ -28,13 +28,13 @@ module.exports = {
 			return await require('../messages/defaultModalError').execute(interaction);
 		}
 
-		const server = await Server.findOne({ guild_id: guildId });
-
-		if (command.init && !server) {
-			return interaction.reply(v2Text(translations.translate('SERVER_IS_NOT_INIT'), { ephemeral: true }));
-		}
-
 		try {
+			const server = await Server.findOne({ guild_id: guildId });
+
+			if (command.init && !server) {
+				return await interaction.reply(v2Text(translations.translate('SERVER_IS_NOT_INIT'), { ephemeral: true }));
+			}
+
 			await command.execute(interaction);
 		}
 		catch (err) {

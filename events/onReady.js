@@ -11,6 +11,7 @@ const {
 } = require('../data/models.js');
 const { start: startStockpileExpiryScheduler } = require('../utils/stockpileExpiryScheduler.js');
 const { syncAllStockpileLists } = require('../utils/stockpileListSync.js');
+const { syncAllOrderBoards } = require('../utils/orderBoardSync.js');
 const { getBlockedGuildIds } = require('../utils/blockedGuilds.js');
 const { cleanupGuildData, purgeEmptyStatsRecords } = require('../utils/guildCleanup.js');
 
@@ -30,15 +31,9 @@ module.exports = {
 			console.error('[StockpileList] Startup sync failed:', err);
 		});
 
-		try {
-			const { syncAllOrderBoards } = require('../utils/orderBoardSync.js');
-			void syncAllOrderBoards(client).catch((err) => {
-				console.error('[OrderBoard] Startup sync failed:', err);
-			});
-		}
-		catch (err) {
-			console.error('[OrderBoard] syncAllOrderBoards unavailable:', err.message);
-		}
+		void syncAllOrderBoards(client).catch((err) => {
+			console.error('[OrderBoard] Startup sync failed:', err);
+		});
 
 		const purgedStats = await purgeEmptyStatsRecords();
 		if (purgedStats > 0) {

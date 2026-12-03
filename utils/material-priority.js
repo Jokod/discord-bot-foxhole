@@ -96,6 +96,19 @@ function getPrioritySortRank(priority) {
 	return PRIORITY_SORT_RANK[normalizePriority(priority)];
 }
 
+/**
+ * Order lines by priority (high first), then by numeric line id.
+ * @param {Array<{ priority?: string|null, line_id: string|number }>|null|undefined} lines
+ * @returns {Array<object>}
+ */
+function sortLinesByPriority(lines) {
+	return [...(lines || [])].sort((a, b) => {
+		const rank = getPrioritySortRank(a.priority) - getPrioritySortRank(b.priority);
+		if (rank !== 0) return rank;
+		return Number(a.line_id) - Number(b.line_id);
+	});
+}
+
 module.exports = {
 	PRIORITY_LOW,
 	PRIORITY_NEUTRAL,
@@ -109,5 +122,6 @@ module.exports = {
 	getPriorityArrow,
 	nextPriority,
 	getPrioritySortRank,
+	sortLinesByPriority,
 	normalizePriority,
 };

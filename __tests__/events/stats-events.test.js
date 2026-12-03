@@ -183,6 +183,62 @@ describe('Stats events', () => {
 			expect(interaction.reply).toHaveBeenCalledWith(v2Text('SERVER_IS_NOT_INIT', { ephemeral: true }));
 		});
 
+		it('should not report an error to the user when only the stats update fails', async () => {
+			jest.resetModules();
+			const { Server, Stats } = require('../../data/models.js');
+			Server.findOne = jest.fn().mockResolvedValue({});
+			Stats.findOneAndUpdate = jest.fn().mockRejectedValue(new Error('stats down'));
+			const slashCreate = require('../../events/slashCreate.js');
+			const execute = jest.fn().mockResolvedValue(undefined);
+			const reply = jest.fn();
+			const interaction = {
+				isChatInputCommand: () => true,
+				guild: { id: 'guild-123', name: 'G', createdAt: new Date(), memberCount: 1 },
+				commandName: 'help',
+				replied: false,
+				deferred: false,
+				reply,
+				followUp: jest.fn(),
+				client: { slashCommands: new Map([['help', { execute, init: false }]]) },
+			};
+			const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+			await slashCreate.execute(interaction);
+
+			expect(execute).toHaveBeenCalled();
+			expect(reply).not.toHaveBeenCalled();
+			expect(consoleSpy).toHaveBeenCalledWith('[Stats] Failed to record /help:', 'stats down');
+			consoleSpy.mockRestore();
+		});
+
+		it('should reply COMMAND_EXECUTE_ERROR when the server lookup fails', async () => {
+			jest.resetModules();
+			const { Server, Stats } = require('../../data/models.js');
+			Server.findOne = jest.fn().mockRejectedValue(new Error('mongo down'));
+			Stats.findOneAndUpdate = mockStatsFindOneAndUpdate;
+			const slashCreate = require('../../events/slashCreate.js');
+			const execute = jest.fn();
+			const reply = jest.fn().mockResolvedValue(undefined);
+			const interaction = {
+				isChatInputCommand: () => true,
+				guild: { id: 'guild-123', name: 'G', createdAt: new Date(), memberCount: 1 },
+				commandName: 'order',
+				replied: false,
+				deferred: false,
+				reply,
+				followUp: jest.fn(),
+				client: { slashCommands: new Map([['order', { execute, init: true }]]) },
+			};
+			const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+			await slashCreate.execute(interaction);
+
+			expect(execute).not.toHaveBeenCalled();
+			expect(reply).toHaveBeenCalledWith(v2Text('COMMAND_EXECUTE_ERROR', { ephemeral: true }));
+			expect(mockStatsFindOneAndUpdate).not.toHaveBeenCalled();
+			consoleSpy.mockRestore();
+		});
+
 		it('should editReply COMMAND_EXECUTE_ERROR when command throws after defer', async () => {
 			jest.resetModules();
 			const { Server, Stats } = require('../../data/models.js');
@@ -885,29 +941,6 @@ describe('Stats events', () => {
 				expect.any(Error),
 			);
 			consoleSpy.mockRestore();
-		});
-
-		it('should log when syncAllOrderBoards module is unavailable', async () => {
-			jest.resetModules();
-			jest.doMock('../../utils/orderBoardSync.js', () => {
-				throw new Error('module missing');
-			});
-
-			const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-			const onReady = require('../../events/onReady.js');
-			const client = {
-				user: { tag: 'Bot#1234' },
-				guilds: { cache: new Map() },
-			};
-
-			await onReady.execute(client);
-
-			expect(consoleSpy).toHaveBeenCalledWith(
-				'[OrderBoard] syncAllOrderBoards unavailable:',
-				'module missing',
-			);
-			consoleSpy.mockRestore();
-			jest.dontMock('../../utils/orderBoardSync.js');
 		});
 
 		it('should log purged stats count when records were removed', async () => {

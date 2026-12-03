@@ -4,6 +4,7 @@ const React = require('../../../messages/react.js');
 const Translate = require('../../../utils/translations.js');
 const { safeEscapeMarkdown } = require('../../../utils/markdown.js');
 const { isValidOperationDescription } = require('../../../utils/operation-text.js');
+const { parseOperationSchedule } = require('../../../utils/operation-schedule.js');
 const { v2Text } = require('../../../utils/componentsV2.js');
 const { buildOperationMessagePayload } = require('../../../utils/operationMessage.js');
 
@@ -15,41 +16,33 @@ module.exports = {
 		const translations = new Translate(client, guild.id);
 
 		const sessionKey = `${guild.id}:${user.id}`;
-		const title = client.sessions[sessionKey].title;
+		const session = client.sessions[sessionKey];
+		if (!session) {
+			return await interaction.reply(v2Text(translations.translate('INTERACTION_ERROR'), { ephemeral: true }));
+		}
+		const title = session.title;
 		const dateField = fields.getTextInputValue('date');
 		const timeField = fields.getTextInputValue('time');
 		const durationField = fields.getTextInputValue('duration');
 		const descriptionField = fields.getTextInputValue('description');
 
-		const dateRegex = new RegExp('^(0[1-9]|[12][0-9]|3[01])/(0[1-9]|1[012])/[0-9]{4}$');
-		const timeRegex = new RegExp('^([0-1]?[0-9]|2[0-3]):[0-5][0-9]$');
 		const durationRegex = new RegExp('^[0-9]{1,3}$');
-		if (!dateRegex.test(dateField)) {
+
+		const schedule = parseOperationSchedule(dateField, timeField);
+		if (schedule.error === 'date') {
 			return await interaction.reply(v2Text(translations.translate('OPERATION_DATE_FORMAT_ERROR'), { ephemeral: true }));
 		}
-
-		if (!timeRegex.test(timeField)) {
+		if (schedule.error === 'time') {
 			return await interaction.reply(v2Text(translations.translate('OPERATION_TIME_FORMAT_ERROR'), { ephemeral: true }));
 		}
-
 		if (!durationRegex.test(durationField)) {
 			return await interaction.reply(v2Text(translations.translate('OPERATION_DURATION_FORMAT_ERROR'), { ephemeral: true }));
 		}
-
 		if (!isValidOperationDescription(descriptionField)) {
 			return await interaction.reply(v2Text(translations.translate('OPERATION_DESCRIPTION_FORMAT_ERROR'), { ephemeral: true }));
 		}
 
-		const dateParts = dateField.split('/');
-		const timeParts = timeField.split(':');
-
-		const year = dateParts[2];
-		const month = dateParts[1];
-		const day = dateParts[0];
-		const hours = timeParts[0];
-		const minutes = timeParts[1];
-
-		const timestamp = new Date(`${year}-${month}-${day}T${hours}:${minutes}:00`).getTime() / 1000;
+		const { timestamp } = schedule;
 
 		const startButton = new ButtonBuilder()
 			.setCustomId('button_create_operation_start')

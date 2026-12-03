@@ -62,7 +62,6 @@ const {
 	findBoardByChannelAndName,
 	findBoardsByChannel,
 	listLines,
-	sortLines,
 	resolveOperationTitle,
 } = require('../../services/order/index.js');
 
@@ -432,14 +431,7 @@ describe('services/order', () => {
 		expect(OrderBoard.updateOne).not.toHaveBeenCalled();
 	});
 
-	it('sortLines / listLines trient priorité puis id', async () => {
-		expect(sortLines([
-			{ line_id: '2', priority: 'low' },
-			{ line_id: '1', priority: 'high' },
-			{ line_id: '3', priority: 'high' },
-		]).map((l) => l.line_id)).toEqual(['1', '3', '2']);
-		expect(sortLines(null)).toEqual([]);
-
+	it('listLines trie par priorité puis id', async () => {
 		OrderLine.find.mockReturnValue({
 			lean: () => Promise.resolve([
 				{ line_id: '2', priority: 'neutral' },

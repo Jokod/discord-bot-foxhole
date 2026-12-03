@@ -86,6 +86,31 @@ describe('Modal create operation', () => {
 		expect(mockTranslate).toHaveBeenCalledWith('OPERATION_DESCRIPTION_FORMAT_ERROR');
 	});
 
+	it('refuse un jour inexistant du calendrier', async () => {
+		const i = interaction({
+			date: '31/02/2026',
+			time: '20:00',
+			duration: '60',
+			description: 'ok',
+		});
+		await modalCreate.execute(i);
+		expect(i.reply).toHaveBeenCalledWith(v2Text('OPERATION_DATE_FORMAT_ERROR', { ephemeral: true }));
+		expect(mockCreate).not.toHaveBeenCalled();
+	});
+
+	it('répond INTERACTION_ERROR si la session a disparu', async () => {
+		const i = interaction({
+			date: '01/01/2026',
+			time: '20:00',
+			duration: '60',
+			description: 'ok',
+		});
+		i.client.sessions = {};
+		await modalCreate.execute(i);
+		expect(i.reply).toHaveBeenCalledWith(v2Text('INTERACTION_ERROR', { ephemeral: true }));
+		expect(mockCreate).not.toHaveBeenCalled();
+	});
+
 	it('crée l’opération, stats et met à jour le message id', async () => {
 		const i = interaction({
 			date: '01/01/2026',

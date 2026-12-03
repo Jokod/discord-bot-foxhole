@@ -8,7 +8,7 @@ const {
 	MESSAGE_TYPE_BOARD,
 	buildOrderMessagePayload,
 } = require('../interactions/embeds/orderBoard.js');
-const { getPrioritySortRank } = require('./material-priority.js');
+const { sortLinesByPriority } = require('./material-priority.js');
 const { createLogThread } = require('./orderBoardLog.js');
 const {
 	sendV2,
@@ -25,14 +25,6 @@ const REFRESH_DEBOUNCE_MS = 300;
 
 function guildLabel(client, guildId) {
 	return client?.guilds?.cache?.get(guildId)?.name ?? guildId;
-}
-
-function sortLines(lines) {
-	return [...(lines || [])].sort((a, b) => {
-		const rank = getPrioritySortRank(a.priority) - getPrioritySortRank(b.priority);
-		if (rank !== 0) return rank;
-		return Number(a.line_id) - Number(b.line_id);
-	});
 }
 
 /**
@@ -60,7 +52,7 @@ async function buildOrderPayload(client, board) {
 		guild_id: board.guild_id,
 		board_id: String(board._id),
 	}).lean();
-	const lines = sortLines(rawLines);
+	const lines = sortLinesByPriority(rawLines);
 
 	let operationTitle = null;
 	if (board.operation_id) {

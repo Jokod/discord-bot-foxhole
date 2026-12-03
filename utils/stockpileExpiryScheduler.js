@@ -141,8 +141,8 @@ async function checkExpiringStockpiles(client) {
 				await sendV2(channel, payload);
 			}
 		}
-		catch {
-			// Skip on error
+		catch (err) {
+			console.warn(`[stockpileExpiryScheduler] reminder not sent (guild ${sub.guild_id}, channel ${sub.channel_id}):`, err.message);
 		}
 	}
 
@@ -168,6 +168,35 @@ async function checkExpiringStockpiles(client) {
 	}
 }
 
+/** A run older than this is considered hung: the next tick starts a new one instead of waiting forever. */
+const STALE_RUN_MS = 2 * CHECK_INTERVAL_MS;
+
+let currentRun = null;
+
+/**
+ * Run one check unless the previous one is still running (two overlapping runs would send duplicate reminders).
+ * A run stuck for more than STALE_RUN_MS is abandoned so reminders cannot stop until the next restart.
+ * @param {import('discord.js').Client} client
+ */
+async function runCheck(client) {
+	if (currentRun) {
+		if (Date.now() - currentRun.startedAt < STALE_RUN_MS) return;
+		console.warn('[stockpileExpiryScheduler] previous check still running after', STALE_RUN_MS / 1000, 's, starting a new one.');
+	}
+
+	const run = { startedAt: Date.now() };
+	currentRun = run;
+	try {
+		await checkExpiringStockpiles(client);
+	}
+	catch (err) {
+		console.error('[stockpileExpiryScheduler]', new Date().toISOString(), err);
+	}
+	finally {
+		if (currentRun === run) currentRun = null;
+	}
+}
+
 /**
  * Start the expiring stockpile check interval. Call once when the client is ready.
  * Timers are .unref()'d so they do not keep the process alive (avoids Jest / test leaks).
@@ -177,14 +206,14 @@ function start(client) {
 	console.log('Stockpile expiry reminders: running at', new Date().toISOString(), '(check every 5 min, reminders at 12h, 6h, 1h, 30min).');
 
 	const timeoutId = setTimeout(() => {
-		checkExpiringStockpiles(client).catch((err) => console.error('[stockpileExpiryScheduler]', new Date().toISOString(), err));
+		void runCheck(client);
 	}, 60 * 1000);
 	timeoutId.unref();
 
 	const intervalId = setInterval(() => {
-		checkExpiringStockpiles(client).catch((err) => console.error('[stockpileExpiryScheduler]', new Date().toISOString(), err));
+		void runCheck(client);
 	}, CHECK_INTERVAL_MS);
 	intervalId.unref();
 }
 
-module.exports = { start, checkExpiringStockpiles, formatWindowLabel, WINDOW_LABEL_KEYS };
+module.exports = { start, runCheck, checkExpiringStockpiles, formatWindowLabel, WINDOW_LABEL_KEYS };

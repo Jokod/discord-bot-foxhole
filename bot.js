@@ -9,6 +9,7 @@ const {
 } = require('discord.js');
 const mongoose = require('mongoose');
 const getFiles = require('./utils/getFiles');
+const { createEventListener } = require('./utils/safeEvent.js');
 const { buildBotInviteUrl } = require('./utils/discordAccess.js');
 const { Server, OrderBoard, Operation } = require('./data/models.js');
 const Translate = require('./utils/translations.js');
@@ -50,14 +51,12 @@ const client = new Client({
 // Below we will be making an event handler!
 
 getFiles('./events', (event) => {
+	const listener = createEventListener(event, client);
 	if (event.once) {
-		client.once(event.name, (...args) => event.execute(...args, client));
+		client.once(event.name, listener);
 	}
 	else {
-		client.on(
-			event.name,
-			async (...args) => await event.execute(...args, client),
-		);
+		client.on(event.name, listener);
 	}
 });
 
@@ -72,7 +71,6 @@ client.autocompleteInteractions = new Collection();
 client.languages = new Collection();
 client.traductions = new Collection();
 client.sessions = new Collection();
-client.logs = new Collection();
 
 /** ********************************************************************/
 // Registration of Slash-Command Interactions.
@@ -155,15 +153,6 @@ getFiles('./languages', (language) => {
 });
 
 /** ********************************************************************/
-
-// Load all logs
-
-getFiles('./var/logs', (log) => {
-	const logName = log.split('.')[0];
-	client.logs.set(logName);
-});
-
-/** ********************************************************************/
 // Connexion MongoDB puis démarrage du client Discord
 
 const connectToMongoWithRetry = async () => {
@@ -220,6 +209,9 @@ const startBot = async () => {
 
 const boot = async () => {
 	assertRequiredEnv();
+	process.on('unhandledRejection', (reason) => {
+		console.error('[foxbot] Unhandled promise rejection:', reason);
+	});
 	configureDns();
 	void registerSlashCommands();
 	await startBot();

@@ -59,5 +59,6 @@ const Stockpile = mongoose.Schema({
 
 Stockpile.index({ server_id: 1, channel_id: 1 });
 Stockpile.index({ server_id: 1, id: 1 }, { unique: true });
+Stockpile.index({ deleted: 1, expiresAt: 1 });
 
 module.exports = mongoose.model('Stockpile', Stockpile);

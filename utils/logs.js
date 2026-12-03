@@ -1,54 +1,51 @@
 const fs = require('fs');
 const path = require('path');
 
-class Logs {
-	constructor(interaction) {
-		this.interaction = interaction;
-		const { client, guild } = interaction;
-		const guildId = guild.id;
-		this.logFilePath = path.join(__dirname, `../var/logs/${guildId}.log`);
+const LOG_DIRECTORY = path.join(__dirname, '../var/logs');
 
-		const logDirectory = path.dirname(this.logFilePath);
-		if (!fs.existsSync(logDirectory)) {
-			fs.mkdirSync(logDirectory, { recursive: true });
-		}
+let directoryReady = null;
 
-		if (!fs.existsSync(this.logFilePath)) {
-			fs.writeFileSync(this.logFilePath, '', 'utf-8');
-			client.logs.set(guildId);
-		}
+function ensureLogDirectory() {
+	if (!directoryReady) {
+		directoryReady = fs.promises.mkdir(LOG_DIRECTORY, { recursive: true }).catch((err) => {
+			directoryReady = null;
+			throw err;
+		});
 	}
-
-	write() {
-		const logLine = JSON.stringify({
-			...this.getInfos(),
-			actionType: this.interaction.type,
-			message: this.getMessage(this.interaction.message),
-		}) + '\n';
-
-		fs.appendFileSync(this.logFilePath, logLine, 'utf-8');
-	}
-
-	getInfos() {
-		const dateAndHourUTC = new Date().toISOString();
-		const guildId = this.interaction.member.guild.id;
-		const guildName = this.interaction.member.guild.name;
-		const userId = this.interaction.user.id;
-		const username = this.interaction.user.username;
-
-		return { dateAndHourUTC, guildId, guildName, userId, username };
-	}
-
-	getMessage(message) {
-		const type = message?.type;
-		const content = message?.content;
-
-		return { type, content };
-	}
-
-	clear() {
-		fs.writeFileSync(this.logFilePath, '', 'utf-8');
-	}
+	return directoryReady;
 }
 
-module.exports = Logs;
+/**
+ * @param {import('discord.js').Interaction} interaction
+ * @returns {string}
+ */
+function buildLogLine(interaction) {
+	const { guild, user, message } = interaction;
+	return JSON.stringify({
+		dateAndHourUTC: new Date().toISOString(),
+		guildId: guild.id,
+		guildName: guild.name,
+		userId: user.id,
+		username: user.username,
+		actionType: interaction.type,
+		message: { type: message?.type, content: message?.content },
+	}) + '\n';
+}
+
+/**
+ * Append one line to `var/logs/<guildId>.log`. Interactions outside a guild are ignored.
+ * @param {import('discord.js').Interaction} interaction
+ * @returns {Promise<boolean>} true when a line was written
+ */
+async function writeInteractionLog(interaction) {
+	if (!interaction?.guild) return false;
+	await ensureLogDirectory();
+	await fs.promises.appendFile(
+		path.join(LOG_DIRECTORY, `${interaction.guild.id}.log`),
+		buildLogLine(interaction),
+		'utf-8',
+	);
+	return true;
+}
+
+module.exports = { writeInteractionLog, buildLogLine, LOG_DIRECTORY };

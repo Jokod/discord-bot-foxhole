@@ -52,7 +52,7 @@ Edit `.env` and fill in the required values:
 ### Start the bot
 
 ```bash
-npm run dev     # Development (auto-reload with nodemon)
+npm run dev     # Development (auto-reload with node --watch)
 npm run start   # Production
 ```
 

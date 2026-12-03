@@ -575,15 +575,26 @@ describe('stockpileExpiryScheduler.start', () => {
 	it('unrefs timers so they do not keep process alive', () => {
 		const origSetTimeout = global.setTimeout;
 		const origSetInterval = global.setInterval;
+		const handles = [];
 		const mockUnref = jest.fn();
 		const setTimeoutSpy = jest.spyOn(global, 'setTimeout').mockImplementation((fn, ms) => {
 			const t = origSetTimeout(fn, ms);
-			t.unref = mockUnref;
+			handles.push(t);
+			const real = t.unref.bind(t);
+			t.unref = () => {
+				mockUnref();
+				return real();
+			};
 			return t;
 		});
 		const setIntervalSpy = jest.spyOn(global, 'setInterval').mockImplementation((fn, ms) => {
 			const i = origSetInterval(fn, ms);
-			i.unref = mockUnref;
+			handles.push(i);
+			const real = i.unref.bind(i);
+			i.unref = () => {
+				mockUnref();
+				return real();
+			};
 			return i;
 		});
 		const client = { channels: { fetch: jest.fn() } };
@@ -594,6 +605,10 @@ describe('stockpileExpiryScheduler.start', () => {
 
 		setTimeoutSpy.mockRestore();
 		setIntervalSpy.mockRestore();
+		handles.forEach((handle) => {
+			clearTimeout(handle);
+			clearInterval(handle);
+		});
 	});
 
 	it('start log erreur si checkExpiringStockpiles reject', async () => {
@@ -631,6 +646,27 @@ describe('stockpileExpiryScheduler.start', () => {
 		jest.useRealTimers();
 	});
 
+	it('runCheck skips a run while the previous one is still in progress', async () => {
+		let release;
+		Stockpile.find.mockReturnValue({
+			lean: jest.fn().mockReturnValue(new Promise((resolve) => { release = () => resolve([]); })),
+		});
+		const { runCheck } = require('../../utils/stockpileExpiryScheduler.js');
+		const client = { channels: { fetch: jest.fn() } };
+		Stockpile.find.mockClear();
+
+		const first = runCheck(client);
+		await runCheck(client);
+		expect(Stockpile.find).toHaveBeenCalledTimes(1);
+
+		release();
+		await first;
+
+		Stockpile.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([]) });
+		await runCheck(client);
+		expect(Stockpile.find).toHaveBeenCalledTimes(2);
+	});
+
 	it('channels.fetch reject invoke catch callback', async () => {
 		const expiresAt = new Date(Date.now() + 20 * 60 * 1000);
 		Stockpile.find.mockReturnValue({
@@ -653,5 +689,77 @@ describe('stockpileExpiryScheduler.start', () => {
 			},
 		};
 		await expect(checkExpiringStockpiles(client)).resolves.not.toThrow();
+	});
+
+	it('runCheck abandons a hung run after the stale delay', async () => {
+		jest.useFakeTimers();
+		const { runCheck } = require('../../utils/stockpileExpiryScheduler.js');
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const client = { channels: { fetch: jest.fn() } };
+		Stockpile.find.mockClear();
+		let releaseHung;
+		Stockpile.find.mockReturnValueOnce({
+			lean: jest.fn().mockReturnValue(new Promise((resolve) => { releaseHung = () => resolve([]); })),
+		});
+		Stockpile.find.mockReturnValue({ lean: jest.fn().mockResolvedValue([]) });
+
+		void runCheck(client);
+		await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+		await runCheck(client);
+		expect(Stockpile.find).toHaveBeenCalledTimes(1);
+
+		await jest.advanceTimersByTimeAsync(5 * 60 * 1000);
+		await runCheck(client);
+		expect(Stockpile.find).toHaveBeenCalledTimes(2);
+		expect(warnSpy).toHaveBeenCalledWith(
+			'[stockpileExpiryScheduler] previous check still running after',
+			600,
+			's, starting a new one.',
+		);
+
+		await runCheck(client);
+		expect(Stockpile.find).toHaveBeenCalledTimes(3);
+
+		releaseHung();
+		await Promise.resolve();
+		await runCheck(client);
+		expect(Stockpile.find).toHaveBeenCalledTimes(4);
+		warnSpy.mockRestore();
+		jest.useRealTimers();
+	});
+
+	it('warns when a reminder cannot be sent', async () => {
+		const expiresAt = new Date(Date.now() + 20 * 60 * 1000);
+		Stockpile.find.mockReturnValue({
+			lean: jest.fn().mockResolvedValue([{
+				_id: 'stock-id-1',
+				id: '1',
+				name: 'Test',
+				server_id: 'guild-1',
+				owner_id: 'user-1',
+				expiresAt,
+				expiry_reminders_sent: [],
+			}]),
+		});
+		NotificationSubscription.find.mockReturnValue({
+			lean: jest.fn().mockResolvedValue([{ guild_id: 'guild-1', channel_id: 'ch-1' }]),
+		});
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const client = {
+			channels: {
+				fetch: jest.fn().mockResolvedValue({
+					isSendable: () => true,
+					send: jest.fn().mockRejectedValue(new Error('Missing Permissions')),
+				}),
+			},
+		};
+
+		await checkExpiringStockpiles(client);
+
+		expect(warnSpy).toHaveBeenCalledWith(
+			'[stockpileExpiryScheduler] reminder not sent (guild guild-1, channel ch-1):',
+			'Missing Permissions',
+		);
+		warnSpy.mockRestore();
 	});
 });

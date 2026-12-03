@@ -102,6 +102,12 @@ async function refreshTrackedStockpileList(client, tracked) {
 				err.message,
 			);
 		}
+		else {
+			console.error(
+				`[StockpileList] refresh failed (guild ${tracked.server_id}, channel ${tracked.channel_id}):`,
+				err.message,
+			);
+		}
 		return false;
 	}
 }
