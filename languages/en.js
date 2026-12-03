@@ -193,6 +193,7 @@ module.exports = {
 	ORDER_CORRECT_TITLE: 'Correct line',
 	ORDER_ADD_TARGET_TITLE: 'Target quantity',
 	ORDER_FULL: 'This order board is full (**%max%/%max%** lines). Remove lines or create another board with `/order create`.',
+	ORDER_FULL_TEXT: 'This order board has reached Discord\'s display limit (**%count%** lines, no room left in the message). Remove lines or create another board with `/order create`.',
 	ORDER_FULL_BANNER: '⚠️ **FULL — %count%/%max% lines**. Remove lines or use `/order create`.',
 	ORDER_CURRENT: 'Current',
 	ORDER_TARGET: 'Target',

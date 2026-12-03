@@ -7,6 +7,7 @@ Full ops guide (install, env, wiki): [SELF-HOST.md](SELF-HOST.md). Player usage:
 | From → to | Section |
 |-----------|---------|
 | Pre-1.0.0 (`/logistics` / `/material`) → **1.0.0** | [below](#release-100--changes-migration-and-validation) |
+| **1.0.x → 1.1.0** | [Release 1.1.0](#release-110--components-v2-and-dashboard) |
 | Patch / minor **1.0.x** | [Patch & minor upgrades](#patch--minor-upgrades-10x) |
 
 ---
@@ -24,6 +25,20 @@ Indexes declared in Mongoose (e.g. unique `{ guild_id, operation_id }` on operat
 **Smoke after upgrade:** `/operation` · `/order` · `/stockpile` · `/notify` · `/server lang` on a test guild; confirm slash commands refreshed.
 
 When a release **does** ship a Mongo script, it will be listed in this file with steps — until then, treat patch bumps as deploy + restart only.
+
+---
+
+# Release 1.1.0 — Components V2 and dashboard
+
+No Mongo migration script. Backup, deploy, **restart**.
+
+- **Components V2:** order boards and the stockpile list are re-rendered as Components V2 messages on bot startup (existing tracked messages are edited in place). Discord limits V2 messages to 4000 text characters in total and 40 components; FoxBot never truncates, so **Add** on a very full board is rejected with an ephemeral message (see [USAGE.md](USAGE.md#orders-production--front-transfer--scrap)).
+- **Permissions:** Embed Links is no longer required for boards. View Channel, Send Messages, Read Message History and Manage Messages in the board channel (and its parent category) are.
+- **Dashboard:** now a standalone npm project with a Vue 3 frontend. Run `cd .dashboard && npm install && npm run build` before starting it. The Docker image already contains the build.
+- **Public API (opt-in):** JWT API with `DASHBOARD_API*` flags, see [API.md](API.md). Disabled unless `DASHBOARD_API=1`.
+- **New optional env vars:** `DASHBOARD_SUMMARY_TTL_MS`, `DASHBOARD_DEV_ORIGINS` (frontend dev only), plus the `DASHBOARD_API_*` flags. Behind a reverse proxy keep `DASHBOARD_TRUST_PROXY=1` and `DASHBOARD_PUBLIC_ORIGIN`.
+
+**Smoke after upgrade:** open an `/order` board and an `/stockpile` list (they render and update), add a line, check the logs for `[OrderBoard] syncAllOrderBoards done` (a following `Why N failed` line explains any failure, usually missing channel access).
 
 ---
 

@@ -461,6 +461,27 @@ describe('dashboard createHandler', () => {
 			expect(jsonBody(res).session).toEqual({ ip: '1.1.1.1' });
 		});
 
+		it('GET /api/summary passe force=1, ne mute pas le résumé partagé', async () => {
+			auth.requireSession.mockReturnValue({ username: 'admin', isDefault: false });
+			const shared = { kpis: { active_guilds: 1 } };
+			loadSummary.mockResolvedValue(shared);
+			await handler({ method: 'GET', url: '/api/summary?force=1' }, mockRes());
+			expect(loadSummary).toHaveBeenLastCalledWith({ force: true });
+			await handler({ method: 'GET', url: '/api/summary' }, mockRes());
+			expect(loadSummary).toHaveBeenLastCalledWith({ force: false });
+			expect(shared).toEqual({ kpis: { active_guilds: 1 } });
+		});
+
+		it('invalide le cache du résumé après une action guilde (si supporté)', async () => {
+			auth.requireSession.mockReturnValue({ username: 'ops', isDefault: false });
+			readJsonBody.mockResolvedValue({ guild_ids: ['g1'] });
+			loadSummary.invalidate = jest.fn();
+			await handler({ method: 'POST', url: '/api/guilds/leave' }, mockRes());
+			expect(loadSummary.invalidate).toHaveBeenCalledTimes(1);
+			delete loadSummary.invalidate;
+			await expect(handler({ method: 'POST', url: '/api/guilds/leave' }, mockRes())).resolves.not.toThrow();
+		});
+
 		it('GET /api/version returns update status', async () => {
 			const getVersionStatus = jest.fn().mockResolvedValue({
 				local: '1.0.7',
@@ -772,7 +793,19 @@ describe('dashboard createHandler', () => {
 			expect(res.statusCode).toBe(404);
 		});
 
+		it('GET openapi.json et /api/docs exigent une session', async () => {
+			isOpenApiRouteEnabled.mockReturnValue(true);
+			auth.requireSession.mockReturnValue(null);
+			const anonSpec = mockRes();
+			await handler({ method: 'GET', url: '/api/openapi.json' }, anonSpec);
+			expect(anonSpec.statusCode).toBe(401);
+			const anonDocs = mockRes();
+			await handler({ method: 'GET', url: '/api/docs' }, anonDocs);
+			expect(anonDocs.statusCode).toBe(401);
+		});
+
 		it('GET openapi.json et /api/docs', async () => {
+			auth.requireSession.mockReturnValue({ username: 'admin', isDefault: false });
 			isOpenApiRouteEnabled.mockReturnValue(true);
 			const swaggerPath = path.join(__dirname, '../../.dashboard/docs/swagger.html');
 			handler = createRequestHandler({

@@ -4,7 +4,7 @@ const mongoose = require('../db');
 const auth = require('../auth');
 const { validateBearerToken, isApiMasterEnabled, enabledScopes } = require('./tokens');
 const { listCatalog } = require('../materials');
-const { createLoadSummary } = require('../summary');
+const { activityBucket } = require('../summary');
 
 const IP_WINDOW_MS = 15 * 60 * 1000;
 const IP_MAX_REQUESTS = 60;
@@ -76,33 +76,44 @@ function checkRateLimit(map, key, max, windowMs, now = Date.now()) {
 	return { ok: true };
 }
 
-function enforcePublicRateLimits(req, jti, routeKey) {
-	const ipKey = `${clientIp(req)}:${routeKey}`;
-	const ipCheck = checkRateLimit(ipBuckets, ipKey, IP_MAX_REQUESTS, IP_WINDOW_MS);
-	if (!ipCheck.ok) {
-		const err = new Error('Rate limit');
-		err.status = 429;
-		err.code = 'API_RATE_LIMIT';
-		err.retry_after_ms = ipCheck.retry_after_ms;
-		throw err;
-	}
+function rateLimitError(retryAfterMs) {
+	const err = new Error('Rate limit');
+	err.status = 429;
+	err.code = 'API_RATE_LIMIT';
+	err.retry_after_ms = retryAfterMs;
+	return err;
+}
 
-	if (jti) {
-		const jtiKey = `${jti}:${routeKey}`;
-		const jtiCheck = checkRateLimit(jtiBuckets, jtiKey, JTI_MAX_REQUESTS, IP_WINDOW_MS);
-		if (!jtiCheck.ok) {
-			const err = new Error('Rate limit');
-			err.status = 429;
-			err.code = 'API_RATE_LIMIT';
-			err.retry_after_ms = jtiCheck.retry_after_ms;
-			throw err;
-		}
-	}
+function enforceIpRateLimit(req, routeKey) {
+	const check = checkRateLimit(ipBuckets, `${clientIp(req)}:${routeKey}`, IP_MAX_REQUESTS, IP_WINDOW_MS);
+	if (!check.ok) throw rateLimitError(check.retry_after_ms);
+}
+
+function enforceTokenRateLimit(jti, routeKey) {
+	const check = checkRateLimit(jtiBuckets, `${jti}:${routeKey}`, JTI_MAX_REQUESTS, IP_WINDOW_MS);
+	if (!check.ok) throw rateLimitError(check.retry_after_ms);
 }
 
 function isRouteEnabled(scope, env = process.env) {
 	if (!isApiMasterEnabled(env)) return false;
 	return enabledScopes(env).includes(scope);
+}
+
+/**
+ * Shared gate for every public route: scope enabled → per-IP limit (before any
+ * token work, so unauthenticated floods are throttled too) → bearer token → per-token limit.
+ */
+async function authorizePublicRoute(req, env, scope, routeKey) {
+	if (!isRouteEnabled(scope, env)) {
+		const err = new Error('Not found');
+		err.status = 404;
+		err.code = 'API_DISABLED';
+		throw err;
+	}
+	enforceIpRateLimit(req, routeKey);
+	const token = await validateBearerToken(req, scope, env);
+	enforceTokenRateLimit(token.jti, routeKey);
+	return token;
 }
 
 function publicJsonHeaders(extra = {}) {
@@ -165,14 +176,7 @@ async function loadMaterialsCatalog() {
 }
 
 async function authorizeMaterials(req, env, routeKey) {
-	if (!isRouteEnabled('materials', env)) {
-		const err = new Error('Not found');
-		err.status = 404;
-		err.code = 'API_DISABLED';
-		throw err;
-	}
-	const token = await validateBearerToken(req, 'materials', env);
-	enforcePublicRateLimits(req, token.jti, routeKey);
+	await authorizePublicRoute(req, env, 'materials', routeKey);
 	return loadMaterialsCatalog();
 }
 
@@ -197,11 +201,11 @@ function sanitizeMaterialsCatalog(catalog) {
 async function handlePublicMaterialCategories(req, env = process.env) {
 	const catalog = await authorizeMaterials(req, env, 'materials-categories');
 	const { limit, offset } = parsePagination(req);
-	const categories = (catalog.categories || []).map(sanitizeMaterialCategory);
-	const slice = categories.slice(offset, offset + limit);
+	const all = catalog.categories || [];
+	const slice = all.slice(offset, offset + limit).map(sanitizeMaterialCategory);
 	return {
 		generated_at: catalog.generated_at,
-		...paginateMeta(categories.length, limit, offset, slice.length),
+		...paginateMeta(all.length, limit, offset, slice.length),
 		categories: slice,
 	};
 }
@@ -209,8 +213,8 @@ async function handlePublicMaterialCategories(req, env = process.env) {
 async function handlePublicMaterialItems(req, env = process.env) {
 	const catalog = await authorizeMaterials(req, env, 'materials-items');
 	const { limit, offset, params } = parsePagination(req);
-	const filtered = filterMaterialItems(catalog.items || [], params).map(sanitizeMaterialItem);
-	const slice = filtered.slice(offset, offset + limit);
+	const filtered = filterMaterialItems(catalog.items || [], params);
+	const slice = filtered.slice(offset, offset + limit).map(sanitizeMaterialItem);
 	return {
 		generated_at: catalog.generated_at,
 		...paginateMeta(filtered.length, limit, offset, slice.length),
@@ -244,41 +248,28 @@ function sanitizePublicGuild(g) {
 		'guild_id', 'name', 'member_count', 'command_count', 'last_command_at',
 		'first_command_at', 'joined_at', 'left_at', 'created_at', 'operation_count',
 		'stock_board_count', 'material_count', 'material_validated_count', 'setup',
-		'lang', 'camp', 'logs', 'activity', 'blocked', 'cmds_per_member',
+		'lang', 'camp', 'logs', 'activity', 'cmds_per_member',
 	]);
 }
 
-function createPublicDataLoader(envPath) {
-	const loadSummary = createLoadSummary(envPath);
+/**
+ * @param {() => Promise<object>} loadSummary shared (cached) summary loader
+ */
+function createPublicDataLoader(loadSummary) {
 	return async function handlePublicData(req, env = process.env) {
-		if (!isRouteEnabled('data', env)) {
-			const err = new Error('Not found');
-			err.status = 404;
-			err.code = 'API_DISABLED';
-			throw err;
-		}
-		const token = await validateBearerToken(req, 'data', env);
-		enforcePublicRateLimits(req, token.jti, 'data');
-		const summary = await loadSummary();
-		return sanitizePublicData(summary);
+		await authorizePublicRoute(req, env, 'data', 'data');
+		return sanitizePublicData(await loadSummary());
 	};
 }
 
 async function handlePublicGuilds(req, env = process.env) {
-	if (!isRouteEnabled('guilds', env)) {
-		const err = new Error('Not found');
-		err.status = 404;
-		err.code = 'API_DISABLED';
-		throw err;
-	}
-	const token = await validateBearerToken(req, 'guilds', env);
-	enforcePublicRateLimits(req, token.jti, 'guilds');
+	await authorizePublicRoute(req, env, 'guilds', 'guilds');
 
 	const { limit, offset } = parsePagination(req);
 
 	const db = mongoose.connection.db;
 	const statsCol = db.collection('stats');
-	const filter = { left_at: { $exists: false } };
+	const filter = { left_at: null };
 	const guildProject = {
 		guild_id: 1,
 		name: 1,
@@ -298,12 +289,13 @@ async function handlePublicGuilds(req, env = process.env) {
 		statsCol.countDocuments(filter),
 		statsCol.aggregate([
 			{ $match: filter },
+			// Project first so the in-memory sort only carries the public fields.
+			{ $project: guildProject },
 			{ $addFields: { _sort_name: { $toLower: { $ifNull: ['$name', '$guild_id'] } } } },
 			{ $sort: { _sort_name: 1, guild_id: 1 } },
 			{ $skip: offset },
 			{ $limit: limit },
-			{ $project: guildProject },
-		]).toArray(),
+		], { allowDiskUse: true }).toArray(),
 	]);
 
 	const guildIds = stats.map((g) => g.guild_id);
@@ -314,6 +306,7 @@ async function handlePublicGuilds(req, env = process.env) {
 		: [];
 	const serverByGuild = new Map(servers.map((s) => [s.guild_id, s]));
 
+	const now = Date.now();
 	const guilds = stats.map((g) => {
 		const setup = serverByGuild.get(g.guild_id);
 		return sanitizePublicGuild({
@@ -334,8 +327,7 @@ async function handlePublicGuilds(req, env = process.env) {
 			lang: setup?.lang || null,
 			camp: setup?.camp || null,
 			logs: Boolean(setup?.logs),
-			activity: null,
-			blocked: false,
+			activity: activityBucket(g.last_command_at, now),
 			cmds_per_member: g.member_count
 				? Math.round(((g.command_count || 0) / g.member_count) * 100) / 100
 				: 0,

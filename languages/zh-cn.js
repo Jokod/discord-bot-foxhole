@@ -193,6 +193,7 @@ module.exports = {
 	ORDER_CORRECT_TITLE: '修正条目',
 	ORDER_ADD_TARGET_TITLE: '目标数量',
 	ORDER_FULL: '订单已满（**%max%/%max%** 条）。请删除条目，或使用 `/order create` 创建新看板。',
+	ORDER_FULL_TEXT: '该看板已达到 Discord 显示上限（**%count%** 条，消息已无剩余空间）。请删除条目，或使用 `/order create` 创建新看板。',
 	ORDER_FULL_BANNER: '⚠️ **已满 — %count%/%max% 条**。请删除条目或使用 `/order create`。',
 	ORDER_CURRENT: '当前',
 	ORDER_TARGET: '目标',

@@ -47,7 +47,9 @@ Not a Foxhole inventory. Counts **progress on a short order** (OP, haul, or farm
 - `/order remove name:<Name>` — Delete board + Discord message + log thread if any (autocomplete; owner or Manage Guild/Channels).
 
 **On the board:** Select a line · **-1 / +1 / +4 / +9 / Max** · Priority · Add · Correct · Delete · Close / Reopen.  
-Up to **50 lines** (Discord: **2** selects × 25). At capacity the board turns **red**, **Add** is disabled, and further adds are rejected with an **ephemeral** message. Remove lines or create another board with `/order create` (nothing is created automatically). Components V2 — no silent truncation of the line list.
+Up to **50 lines** (Discord: **2** selects × 25). At capacity the board turns **red**, **Add** is disabled, and further adds are rejected with an **ephemeral** message. Remove lines or create another board with `/order create` (nothing is created automatically).
+
+The board is a Components V2 message: Discord caps it at **4000 text characters in total** and **40 components**. FoxBot never truncates the board. When the next line would not fit (long item names, many lines), **Add** is rejected with an **ephemeral** message even if fewer than 50 lines exist — remove lines or open another board. The **Add** button itself is only disabled at 50 lines.
 
 **User permissions**
 

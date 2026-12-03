@@ -193,6 +193,7 @@ module.exports = {
 	ORDER_CORRECT_TITLE: 'Corriger la ligne',
 	ORDER_ADD_TARGET_TITLE: 'Quantité cible',
 	ORDER_FULL: 'Ce tableau est plein (**%max%/%max%** lignes). Retirez des lignes ou créez un autre tableau avec `/order create`.',
+	ORDER_FULL_TEXT: 'Ce tableau a atteint la limite d\'affichage de Discord (**%count%** lignes, plus de place dans le message). Retirez des lignes ou créez un autre tableau avec `/order create`.',
 	ORDER_FULL_BANNER: '⚠️ **PLEIN — %count%/%max% lignes**. Retirez des lignes ou utilisez `/order create`.',
 	ORDER_CURRENT: 'Actuel',
 	ORDER_TARGET: 'Objectif',

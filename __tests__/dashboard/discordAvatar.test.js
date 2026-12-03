@@ -12,6 +12,7 @@ const {
 	withProxyAvatar,
 	serveAvatar,
 	resetAvatarCacheForTests,
+	CACHE_MAX_ENTRIES,
 } = require('../../.dashboard/lib/discordAvatar');
 
 describe('dashboard discordAvatar', () => {
@@ -93,7 +94,7 @@ describe('dashboard discordAvatar', () => {
 		expect(res.writeHead).toHaveBeenCalledWith(400, expect.any(Object));
 	});
 
-	it('serveAvatar default content-type when upstream omits header', async () => {
+	it('serveAvatar rejects upstream without an allowed image content-type', async () => {
 		discordFetch.mockResolvedValueOnce({
 			ok: true,
 			data: { id: '123456789012345678', avatar: 'abc' },
@@ -105,9 +106,60 @@ describe('dashboard discordAvatar', () => {
 		});
 		const res = { writeHead: jest.fn(), end: jest.fn() };
 		await serveAvatar('123456789012345678', res);
-		expect(res.writeHead).toHaveBeenCalledWith(200, expect.objectContaining({
-			'Content-Type': 'image/png',
-		}));
+		expect(res.writeHead).toHaveBeenCalledWith(502, expect.any(Object));
+	});
+
+	it('serveAvatar returns 502 when the upstream request throws (timeout)', async () => {
+		discordFetch.mockResolvedValueOnce({ ok: true, data: { id: '123456789012345678', avatar: 'abc' } });
+		global.fetch.mockRejectedValueOnce(new Error('timeout'));
+		const res = { writeHead: jest.fn(), end: jest.fn() };
+		await serveAvatar('123456789012345678', res);
+		expect(res.writeHead).toHaveBeenCalledWith(502, expect.any(Object));
+	});
+
+	it('serveAvatar rejects non-image content-type (html)', async () => {
+		discordFetch.mockResolvedValueOnce({ ok: true, data: { id: '123456789012345678', avatar: 'abc' } });
+		global.fetch.mockResolvedValueOnce({
+			ok: true,
+			headers: { get: () => 'text/html; charset=utf-8' },
+			arrayBuffer: async () => new Uint8Array([60]).buffer,
+		});
+		const res = { writeHead: jest.fn(), end: jest.fn() };
+		await serveAvatar('123456789012345678', res);
+		expect(res.writeHead).toHaveBeenCalledWith(502, expect.any(Object));
+	});
+
+	it('serveAvatar rejects oversized images', async () => {
+		discordFetch.mockResolvedValueOnce({ ok: true, data: { id: '123456789012345678', avatar: 'abc' } });
+		global.fetch.mockResolvedValueOnce({
+			ok: true,
+			headers: { get: () => 'image/png' },
+			arrayBuffer: async () => new Uint8Array(2 * 1024 * 1024 + 1).buffer,
+		});
+		const res = { writeHead: jest.fn(), end: jest.fn() };
+		await serveAvatar('123456789012345678', res);
+		expect(res.writeHead).toHaveBeenCalledWith(502, expect.any(Object));
+	});
+
+	it('serveAvatar dedupes concurrent loads and bounds the cache', async () => {
+		discordFetch.mockResolvedValue({ ok: true, data: { id: '123456789012345678', avatar: 'abc' } });
+		global.fetch.mockResolvedValue({
+			ok: true,
+			headers: { get: () => 'image/png' },
+			arrayBuffer: async () => Uint8Array.from([1]).buffer,
+		});
+		const mk = () => ({ writeHead: jest.fn(), end: jest.fn() });
+		await Promise.all([serveAvatar('123456789012345678', mk()), serveAvatar('123456789012345678', mk())]);
+		expect(global.fetch).toHaveBeenCalledTimes(1);
+
+		global.fetch.mockClear();
+		for (let i = 0; i < CACHE_MAX_ENTRIES + 5; i += 1) {
+			await serveAvatar(String(10000000000000000n + BigInt(i)), mk());
+		}
+		global.fetch.mockClear();
+		await serveAvatar('123456789012345678', mk());
+		// Evicted by the LRU bound → fetched again.
+		expect(global.fetch).toHaveBeenCalledTimes(1);
 	});
 
 	it('serveAvatar returns 502 when upstream image fetch fails', async () => {

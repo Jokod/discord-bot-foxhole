@@ -7,7 +7,7 @@ npm run test:coverage      # Jest coverage (+ badge)
 make test                  # Jest + Vue dashboard Vitest
 make test-coverage         # Jest coverage + Vue dashboard Vitest
 make test-dashboard        # Vue component tests only
-npm run test:ci            # lint + i18n parity + dashboard Vitest + Jest coverage (same gates as GitHub Actions)
+npm run test:ci            # npm ci (dashboard) + lint + i18n/version parity + dashboard build + Vitest + Jest coverage (same gates as GitHub Actions)
 npm run i18n:check         # en/es/fr/ru/zh-cn key parity + ORDER_* presence
 npm run version:check      # root ↔ .dashboard package.json version parity
 ```

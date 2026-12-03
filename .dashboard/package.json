@@ -1,6 +1,6 @@
 {
 	"name": "foxbot-dashboard",
-	"version": "1.0.7",
+	"version": "1.1.0",
 	"private": true,
 	"description": "FoxBot maintainer stats dashboard",
 	"engines": {
@@ -8,8 +8,8 @@
 	},
 	"scripts": {
 		"start": "node server.js",
-		"dev": "node server.js",
-		"dev:local": "DASHBOARD_ENV_FILE=../.env node server.js",
+		"dev": "DASHBOARD_DEV_ORIGINS=1 node server.js",
+		"dev:local": "DASHBOARD_DEV_ORIGINS=1 DASHBOARD_ENV_FILE=../.env node server.js",
 		"web:dev": "vite --config web/vite.config.ts",
 		"build": "vue-tsc --noEmit -p web/tsconfig.json && vite build --config web/vite.config.ts",
 		"test": "vitest run --config web/vitest.config.ts",

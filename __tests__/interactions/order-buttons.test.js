@@ -377,10 +377,23 @@ describe('Order buttons', () => {
 
 		it('refuse si board plein (count)', async () => {
 			mockFindBoard.mockResolvedValue({ _id: 'b1', status: 'open', guild_id: 'g1' });
-			mockCountLines.mockResolvedValue(50);
+			mockListLines.mockResolvedValue(Array.from({ length: 50 }, (_, n) => ({
+				line_id: String(n + 1), name: 'x', current: 0, target: 1, priority: 'neutral',
+			})));
 			const i = base('order_add|b1');
 			await add.execute(i);
 			expect(i.reply).toHaveBeenCalledWith(v2Text('ORDER_FULL', { ephemeral: true }));
+		});
+
+		it('refuse si le texte du board n\'a plus de place (limite 4000 Discord, sans troncature)', async () => {
+			mockFindBoard.mockResolvedValue({ _id: 'b1', status: 'open', guild_id: 'g1' });
+			mockListLines.mockResolvedValue(Array.from({ length: 40 }, (_, n) => ({
+				line_id: String(n + 1), name: 'N'.repeat(100), current: 0, target: 1, priority: 'neutral',
+			})));
+			const i = base('order_add|b1');
+			await add.execute(i);
+			expect(mockTranslate).toHaveBeenCalledWith('ORDER_FULL_TEXT', { count: 40 });
+			expect(i.reply).toHaveBeenCalledWith(v2Text('ORDER_FULL_TEXT', { ephemeral: true }));
 		});
 
 		it('refuse customId / board manquant / closed', async () => {

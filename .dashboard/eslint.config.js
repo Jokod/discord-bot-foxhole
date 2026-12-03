@@ -16,6 +16,7 @@ const nodeGlobals = {
 	URL: 'readonly',
 	URLSearchParams: 'readonly',
 	AbortController: 'readonly',
+	AbortSignal: 'readonly',
 };
 
 const browserGlobals = {

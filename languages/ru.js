@@ -193,6 +193,7 @@ module.exports = {
 	ORDER_CORRECT_TITLE: 'Исправить строку',
 	ORDER_ADD_TARGET_TITLE: 'Целевое количество',
 	ORDER_FULL: 'Доска заполнена (**%max%/%max%** строк). Удалите строки или создайте другую доску через `/order create`.',
+	ORDER_FULL_TEXT: 'Доска достигла лимита отображения Discord (**%count%** строк, в сообщении не осталось места). Удалите строки или создайте другую доску через `/order create`.',
 	ORDER_FULL_BANNER: '⚠️ **ПОЛНО — %count%/%max% строк**. Удалите строки или используйте `/order create`.',
 	ORDER_CURRENT: 'Сейчас',
 	ORDER_TARGET: 'Цель',

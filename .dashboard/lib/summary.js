@@ -67,8 +67,29 @@ function groupCount(docs, keyFn) {
 		.sort((a, b) => b.total - a.total);
 }
 
-function createLoadSummary(envPath) {
-	async function loadSummary() {
+const DEFAULT_SUMMARY_TTL_MS = 10_000;
+
+function summaryTtlMs(env = process.env) {
+	const raw = env.DASHBOARD_SUMMARY_TTL_MS;
+	if (raw == null || raw === '') return DEFAULT_SUMMARY_TTL_MS;
+	const n = Number(raw);
+	return Number.isFinite(n) && n >= 0 ? n : DEFAULT_SUMMARY_TTL_MS;
+}
+
+/**
+ * Summary loader shared by the admin UI and the public API.
+ * Results are cached for a short TTL and concurrent calls share one computation,
+ * so polling clients cannot multiply the Mongo / war-API load.
+ *
+ * @returns {{ (opts?: { force?: boolean }): Promise<object>, invalidate(): void }}
+ */
+function createLoadSummary(envPath, { now: nowFn = Date.now } = {}) {
+	let cached = null;
+	let cachedAt = 0;
+	let inflight = null;
+	let generation = 0;
+
+	async function computeSummary() {
 		const db = mongoose.connection.db;
 		const statsCol = db.collection('stats');
 		const serversCol = db.collection('servers');
@@ -271,6 +292,7 @@ function createLoadSummary(envPath) {
 		}
 
 		const statsByGuild = new Map(allStats.map((g) => [g.guild_id, g]));
+		const activeIds = new Set(active.map((g) => g.guild_id));
 
 		return {
 			generated_at: new Date().toISOString(),
@@ -297,7 +319,7 @@ function createLoadSummary(envPath) {
 				setup_servers: servers.length,
 				pending_setup: guilds.filter((g) => !g.setup).length,
 				setup_rate_pct: active.length
-					? Math.round((servers.filter((s) => active.some((g) => g.guild_id === s.guild_id)).length / active.length) * 1000) / 10
+					? Math.round((servers.filter((s) => activeIds.has(s.guild_id)).length / active.length) * 1000) / 10
 					: 0,
 				total_commands: totalCommands,
 				avg_commands_per_active: active.length
@@ -372,11 +394,40 @@ function createLoadSummary(envPath) {
 		};
 	}
 
+	async function loadSummary({ force = false } = {}) {
+		const ttl = summaryTtlMs();
+		if (!force && cached && nowFn() - cachedAt < ttl) return cached;
+		if (inflight) return inflight;
+		const startedGeneration = generation;
+		const promise = computeSummary()
+			.then((summary) => {
+				// An invalidate() during the computation makes this result stale.
+				if (startedGeneration === generation) {
+					cached = summary;
+					cachedAt = nowFn();
+				}
+				return summary;
+			})
+			.finally(() => {
+				if (inflight === promise) inflight = null;
+			});
+		inflight = promise;
+		return promise;
+	}
+
+	loadSummary.invalidate = () => {
+		generation += 1;
+		inflight = null;
+		cached = null;
+		cachedAt = 0;
+	};
+
 	return loadSummary;
 }
 
 module.exports = {
 	MS,
+	DEFAULT_SUMMARY_TTL_MS,
 	monthKey,
 	fillMonths,
 	memberBucket,

@@ -428,8 +428,9 @@ describe('orderBoardSync', () => {
 		errSpy.mockRestore();
 	});
 
-	it('syncAllOrderBoards compte ok et fail', async () => {
+	it('syncAllOrderBoards compte ok et fail et explique l\'échec dans un log suivant', async () => {
 		const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
 		const boards = [
 			{ _id: 'b1', guild_id: 'g1', channel_id: 'c1', name: 'A', kind: 'prod', status: 'open', page: 0 },
 			{ _id: 'b2', guild_id: 'g2', channel_id: 'c2', name: 'B', kind: 'prod', status: 'open', page: 0 },
@@ -448,6 +449,90 @@ describe('orderBoardSync', () => {
 
 		expect(result).toEqual({ ok: 1, fail: 1, accessDenied: 0, total: 2 });
 		expect(logSpy).toHaveBeenCalledWith('[OrderBoard] syncAllOrderBoards done: ok=1 fail=1 total=2');
+		expect(warnSpy).toHaveBeenCalledWith(
+			'[OrderBoard] Why 1 failed: 1× board no longer exists in the database [g2/board b2]',
+		);
+		// Explanation comes right after the summary line.
+		expect(logSpy.mock.invocationCallOrder[logSpy.mock.calls.findIndex(([m]) => String(m).includes('done:'))])
+			.toBeLessThan(warnSpy.mock.invocationCallOrder[0]);
+		logSpy.mockRestore();
+		warnSpy.mockRestore();
+	});
+
+	it('syncAllOrderBoards explique chaque cause (canal, accès, limite V2, erreur) et plafonne la liste', async () => {
+		const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+		const boards = ['b1', 'b2', 'b3', 'b4', 'b5', 'b6'].map((id) => ({
+			_id: id, guild_id: 'g1', channel_id: 'c1', name: id, kind: 'prod', status: 'open', page: 0,
+		}));
+		boards.push({ _id: 'bi' });
+		mockOrderBoardFind.mockReturnValue({ lean: () => Promise.resolve(boards) });
+		mockFindById
+			.mockResolvedValueOnce(boards[0])
+			.mockResolvedValueOnce(boards[1])
+			.mockResolvedValueOnce(boards[2])
+			.mockResolvedValueOnce(boards[3])
+			.mockResolvedValueOnce(boards[4])
+			.mockResolvedValueOnce(boards[5]);
+		const client = {
+			guilds: { cache: new Map([['g1', { name: 'Guild One' }]]) },
+			channels: { fetch: jest.fn()
+				.mockResolvedValueOnce({ isTextBased: () => false })
+				.mockResolvedValueOnce({ isTextBased: () => false })
+				.mockResolvedValueOnce({ isTextBased: () => false })
+				.mockResolvedValueOnce({ isTextBased: () => false })
+				.mockRejectedValueOnce(new Error('x'))
+				.mockResolvedValueOnce({ isTextBased: () => true, id: 'c1', send: jest.fn() }) },
+		};
+		// b6 reaches the lock → force a V2 limit error from the build step.
+		mockOrderLineFind.mockImplementationOnce(() => { throw Object.assign(new Error('too big'), { code: 'V2_LIMIT_EXCEEDED' }); });
+
+		const result = await syncAllOrderBoards(client);
+
+		expect(result.fail).toBe(7);
+		const why = warnSpy.mock.calls.map(([m]) => String(m)).find((m) => m.startsWith('[OrderBoard] Why 7 failed:'));
+		expect(why).toContain('5× channel deleted or not text-based [Guild One/board b1, Guild One/board b2, Guild One/board b3, +2 more]');
+		expect(why).toContain('1× invalid board reference [');
+		expect(why).toContain('1× content exceeds the Components V2 limit (4000 text chars / 40 components per message) [Guild One/board b6]');
+		logSpy.mockRestore();
+		warnSpy.mockRestore();
+		errSpy.mockRestore();
+	});
+
+	it('syncAllOrderBoards: pas de log d\'explication quand tout réussit, et accès refusé retourné compté', async () => {
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+		const board = { _id: 'b1', guild_id: 'g1', channel_id: 'c1', name: 'A', kind: 'prod', status: 'open', page: 0 };
+		mockOrderBoardFind.mockReturnValue({ lean: () => Promise.resolve([board]) });
+		mockFindById.mockResolvedValue(board);
+		const okChannel = { id: 'c1', isTextBased: () => true, send: jest.fn().mockResolvedValue({ id: 'm1' }) };
+		await syncAllOrderBoards({ traductions: new Map(), channels: { fetch: jest.fn().mockResolvedValue(okChannel) } });
+		expect(warnSpy).not.toHaveBeenCalledWith(expect.stringContaining('Why'));
+
+		const deniedChannel = {
+			id: 'c1',
+			isTextBased: () => true,
+			guild: { members: { me: {} } },
+			permissionsFor: () => ({ has: () => false }),
+		};
+		const result = await syncAllOrderBoards({ traductions: new Map(), channels: { fetch: jest.fn().mockResolvedValue(deniedChannel) } });
+		expect(result).toMatchObject({ fail: 1, accessDenied: 1 });
+		expect(warnSpy).toHaveBeenCalledWith('[OrderBoard] Why 1 failed: 1× bot lacks View/Send permission in the channel [g1/board b1]');
+		warnSpy.mockRestore();
+		logSpy.mockRestore();
+	});
+
+	it('syncAllOrderBoards explique une erreur inattendue avec son message', async () => {
+		const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+		const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+		mockOrderBoardFind.mockReturnValue({ lean: () => Promise.resolve([{ _id: 'b1', guild_id: 'g1', channel_id: 'c1' }]) });
+		mockFindById.mockRejectedValue(new Error('db down'));
+		await syncAllOrderBoards({ traductions: new Map(), channels: { fetch: jest.fn() } });
+		expect(warnSpy).toHaveBeenCalledWith('[OrderBoard] Why 1 failed: 1× unexpected error: db down [g1/board b1]');
+		warnSpy.mockRestore();
+		errSpy.mockRestore();
 		logSpy.mockRestore();
 	});
 

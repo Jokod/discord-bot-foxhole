@@ -3,9 +3,10 @@ const { decode } = require('../../../shared/customId.js');
 const { createCategoryRows } = require('../../../utils/stockCatalog.js');
 const {
 	findBoardById,
-	countLines,
+	listLines,
 } = require('../../../services/order/index.js');
-const { MAX_ORDER_LINES, isOrderBoardFull } = require('../../../utils/order-limits.js');
+const { MAX_ORDER_LINES } = require('../../../utils/order-limits.js');
+const { getOrderAddCapacity } = require('../../embeds/orderBoard.js');
 const { v2Text, buildV2Payload, joinBlocks } = require('../../../utils/componentsV2.js');
 
 module.exports = {
@@ -27,12 +28,12 @@ module.exports = {
 			return interaction.reply(v2Text(translations.translate('ORDER_STATUS_CLOSED'), { ephemeral: true }));
 		}
 
-		const lineCount = await countLines(board);
-		if (isOrderBoardFull(lineCount)) {
-			return interaction.reply(v2Text(
-				translations.translate('ORDER_FULL', { max: MAX_ORDER_LINES }),
-				{ ephemeral: true },
-			));
+		const capacity = getOrderAddCapacity(board, await listLines(board), translations);
+		if (capacity.full) {
+			const message = capacity.textFull
+				? translations.translate('ORDER_FULL_TEXT', { count: capacity.count })
+				: translations.translate('ORDER_FULL', { max: MAX_ORDER_LINES });
+			return interaction.reply(v2Text(message, { ephemeral: true }));
 		}
 
 		return interaction.reply(buildV2Payload({

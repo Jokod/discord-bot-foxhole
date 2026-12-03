@@ -194,6 +194,7 @@ module.exports = {
 	ORDER_CORRECT_TITLE: 'Corregir línea',
 	ORDER_ADD_TARGET_TITLE: 'Cantidad objetivo',
 	ORDER_FULL: 'Este tablero está lleno (**%max%/%max%** líneas). Elimina líneas o crea otro tablero con `/order create`.',
+	ORDER_FULL_TEXT: 'Este tablero alcanzó el límite de visualización de Discord (**%count%** líneas, sin espacio en el mensaje). Elimina líneas o crea otro tablero con `/order create`.',
 	ORDER_FULL_BANNER: '⚠️ **LLENO — %count%/%max% líneas**. Elimina líneas o usa `/order create`.',
 	ORDER_CURRENT: 'Actual',
 	ORDER_TARGET: 'Objetivo',

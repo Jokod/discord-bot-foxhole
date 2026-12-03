@@ -165,6 +165,7 @@ describe('versionCheck', () => {
 			fetchFn: jest.fn().mockResolvedValue({ ok: false }),
 		})).resolves.toMatchObject({ updateAvailable: false, latest: null });
 
+		resetVersionCacheForTests();
 		await expect(getVersionStatus({
 			pkg: { version: '1.0.0' },
 			githubUrl: 'https://github.com/a/b',
@@ -174,12 +175,14 @@ describe('versionCheck', () => {
 			}),
 		})).resolves.toMatchObject({ updateAvailable: false });
 
+		resetVersionCacheForTests();
 		await expect(getVersionStatus({
 			pkg: { version: '1.0.0' },
 			githubUrl: 'https://github.com/a/b',
 			fetchFn: jest.fn().mockRejectedValue(new Error('network')),
 		})).resolves.toMatchObject({ updateAvailable: false });
 
+		resetVersionCacheForTests();
 		await expect(getVersionStatus({
 			pkg: { version: '1.0.0' },
 			githubUrl: 'https://github.com/a/b',
@@ -191,5 +194,17 @@ describe('versionCheck', () => {
 			latest: '1.0.1',
 			updateAvailable: true,
 		});
+	});
+
+	it('getVersionStatus caches failures briefly (no GitHub hammering)', async () => {
+		let t = 1000;
+		const fetchFn = jest.fn().mockRejectedValue(new Error('network'));
+		const opts = { pkg: { version: '1.0.0' }, githubUrl: 'https://github.com/a/b', fetchFn, now: () => t };
+		await getVersionStatus(opts);
+		await getVersionStatus(opts);
+		expect(fetchFn).toHaveBeenCalledTimes(1);
+		t += 6 * 60 * 1000;
+		await getVersionStatus(opts);
+		expect(fetchFn).toHaveBeenCalledTimes(2);
 	});
 });

@@ -19,6 +19,7 @@ const {
 	buildStockpileManagePayload,
 	buildStockpileButtonLabel,
 	buildStockpileTextParts,
+	MAX_LIST_CHILDREN,
 	countStockIds,
 	accentForStockpiles,
 	STOCKPILE_ACCENT,
@@ -37,6 +38,35 @@ describe('stockpileList display', () => {
 		const translations = { translate: (k) => k };
 		expect(buildStockpileTextParts([], translations).children).toEqual(['STOCKPILE_LIST_EMPTY']);
 		expect(buildStockpileTextParts(null, translations).bodyText).toBe('');
+	});
+
+	it('garde le message sous 40 composants même avec 15 stocks dans 15 régions (boutons inclus)', async () => {
+		const { measureV2 } = require('../../../utils/componentsV2.js');
+		const now = Date.now();
+		const stocks = Array.from({ length: 15 }, (_, i) => ({
+			_id: `oid${i}`,
+			id: String(i + 1),
+			region: `Region${i}`,
+			city: `City${i}`,
+			name: `Stock ${i}`,
+			password: '123456',
+			owner_id: 'u1',
+			deleted: false,
+			expiresAt: new Date(now + 24 * 3600 * 1000),
+		}));
+		const translations = { translate: (k) => k };
+		const parts = buildStockpileTextParts(stocks, translations, now);
+		expect(parts.children.length).toBeLessThanOrEqual(MAX_LIST_CHILDREN);
+		expect(parts.children.join('\n')).toContain('Region14');
+
+		const model = {
+			deleteMany: jest.fn().mockResolvedValue({}),
+			find: jest.fn((q) => (q.deleted === false
+				? { lean: () => Promise.resolve(stocks) }
+				: Promise.resolve(stocks))),
+		};
+		const payload = await buildStockpileListPayload(model, 'g1', translations);
+		expect(measureV2(payload.components).componentCount).toBeLessThanOrEqual(40);
 	});
 
 	it('buildStockpileTextParts marque l’urgence et ignore dates invalides', () => {

@@ -108,7 +108,7 @@ Scopes: **`bot`** + **`applications.commands`**.
 https://discord.com/api/oauth2/authorize?client_id=YOUR_CLIENT_ID&permissions=328565091392&scope=bot%20applications.commands
 ```
 
-Included permissions : **View Channel**, **Send Messages**, **Embed Links**, **Read Message History**, **Manage Messages**, **Create Public Threads** + **Send Messages in Threads**.
+Included permissions : **View Channel**, **Send Messages**, **Embed Links** (link previews only — Components V2 boards do not need it), **Read Message History**, **Manage Messages**, **Create Public Threads** + **Send Messages in Threads**.
 
 After invite: run **`/setup`** once (language + faction; optional `logs`, default **false**).
 
@@ -232,7 +232,7 @@ docker compose --profile dashboard up -d
 | `make dashboard-open` | Open browser |
 | `make dashboard-logs` | Tail logs |
 
-Optional overrides: `DASHBOARD_PORT=3847`, `DASHBOARD_ENV_FILE=.env`, `DASHBOARD_HOST=127.0.0.1` (Compose sets `0.0.0.0` in the container and publishes `127.0.0.1:3847` on a **separate** Compose network from the bot). UI languages: **en / es / fr / ru / zh-CN** (same as the bot) — selector in the user menu.
+Optional overrides: `DASHBOARD_SUMMARY_TTL_MS=10000` (cache of the stats summary shared by the UI and `/api/public/data`; `0` disables it), `DASHBOARD_PORT=3847`, `DASHBOARD_ENV_FILE=.env`, `DASHBOARD_HOST=127.0.0.1` (Compose sets `0.0.0.0` in the container and publishes `127.0.0.1:3847` on a **separate** Compose network from the bot). UI languages: **en / es / fr / ru / zh-CN** (same as the bot) — selector in the user menu.
 
 ### Reverse proxy (nginx, Caddy, Traefik, …)
 
@@ -314,7 +314,7 @@ Source: [foxhole.wiki.gg](https://foxhole.wiki.gg). Prefer the script / routing 
 
 ```bash
 npm test
-npm run test:ci      # lint + i18n + coverage (same as CI)
+npm run test:ci      # npm ci dashboard, lint, i18n + version parity, dashboard build + Vitest, Jest 100% coverage (same as CI)
 npm run i18n:check
 ```
 
@@ -329,7 +329,7 @@ Docker image on tag: [`.github/workflows/docker.yaml`](../.github/workflows/dock
 |---------|------|
 | Missing / stale slash commands | Restart in `prod`; wait a few minutes; check invite scopes |
 | Bot silent | Token, `Guilds` intent (no privileged intents needed), channel permissions, `/setup` done |
-| Order board not updating / `Missing Access` | FoxBot role in that channel (+ parent category): View Channel, Send Messages, Embed Links, Read Message History, Manage Messages |
+| Order board not updating / `Missing Access` | FoxBot role in that channel (+ parent category): View Channel, Send Messages, Read Message History, Manage Messages (see [USAGE.md](USAGE.md#orders-production--front-transfer--scrap)) |
 | Mongo error | `MONGODB_URL` / `MONGODB_NAME`, Atlas network |
 | Missing Logs threads | `logs:true` + Create Public Threads + Send Messages in Threads |
 | Empty `/about` | Set `GITHUB_URL` / `DISCORD_INVITE_URL` |

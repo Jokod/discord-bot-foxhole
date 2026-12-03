@@ -31,21 +31,22 @@ jest.mock('../../../.dashboard/lib/materials', () => ({
 }));
 
 jest.mock('../../../.dashboard/lib/summary', () => ({
-	createLoadSummary: jest.fn(() => jest.fn(async () => ({
-		generated_at: '2026-01-01T00:00:00.000Z',
-		env_file: '.env',
-		db_name: 'fox',
-		war: { available: true, warNumber: 1, owner_id: 'secret' },
-		kpis: { active_guilds: 2, owner_id: 'secret' },
-		commands: [{ name: 'help', total: 1, owner_id: 'secret' }],
-		activity: { daily: [] },
-		members: { total: 1 },
-	}))),
+	activityBucket: jest.requireActual('../../../.dashboard/lib/summary').activityBucket,
+}));
+
+const mockLoadSummary = jest.fn(async () => ({
+	generated_at: '2026-01-01T00:00:00.000Z',
+	env_file: '.env',
+	db_name: 'fox',
+	war: { available: true, warNumber: 1, owner_id: 'secret' },
+	kpis: { active_guilds: 2, owner_id: 'secret' },
+	commands: [{ name: 'help', total: 1, owner_id: 'secret' }],
+	activity: { daily: [] },
+	members: { total: 1 },
 }));
 
 const mongoose = require('../../../.dashboard/lib/db');
 const { validateBearerToken } = require('../../../.dashboard/lib/api/tokens');
-const { createLoadSummary } = require('../../../.dashboard/lib/summary');
 const {
 	resetRateLimitsForTests,
 	seedRateLimitBucketsForTests,
@@ -212,19 +213,19 @@ describe('publicApi', () => {
 	it('createPublicDataLoader authorizes and sanitizes summary', async () => {
 		process.env.DASHBOARD_API_DATA = '1';
 		validateBearerToken.mockResolvedValue({ jti: 'jti-data', sub: 'admin', scopes: ['data'] });
-		const handler = createPublicDataLoader('/repo/.env');
+		const handler = createPublicDataLoader(mockLoadSummary);
 		const out = await handler({
 			url: '/api/public/data',
 			headers: { authorization: 'Bearer x' },
 		});
 		expect(out.kpis.active_guilds).toBe(2);
 		expect(out.kpis.owner_id).toBeUndefined();
-		expect(createLoadSummary).toHaveBeenCalledWith('/repo/.env');
+		expect(mockLoadSummary).toHaveBeenCalledTimes(1);
 	});
 
 	it('createPublicDataLoader rejects disabled route', async () => {
 		process.env.DASHBOARD_API_DATA = '0';
-		const handler = createPublicDataLoader('/repo/.env');
+		const handler = createPublicDataLoader(mockLoadSummary);
 		await expect(handler({ headers: {} })).rejects.toMatchObject({ code: 'API_DISABLED' });
 	});
 
@@ -275,8 +276,9 @@ describe('publicApi', () => {
 			url: '/api/public/guilds',
 			headers: { authorization: 'Bearer x' },
 		});
-		expect(countDocuments).toHaveBeenCalled();
-		expect(aggregate).toHaveBeenCalled();
+		// Stats.left_at vaut null par défaut : le filtre doit matcher null, pas "champ absent".
+		expect(countDocuments).toHaveBeenCalledWith({ left_at: null });
+		expect(aggregate.mock.calls[0][0][0]).toEqual({ $match: { left_at: null } });
 		expect(out.total).toBe(2);
 		expect(out.limit).toBe(50);
 		expect(out.offset).toBe(0);
@@ -310,12 +312,24 @@ describe('publicApi', () => {
 		expect(aggregate).toHaveBeenCalledWith(expect.arrayContaining([
 			{ $skip: 1 },
 			{ $limit: 1 },
-		]));
+		]), { allowDiskUse: true });
 		expect(out.guilds).toHaveLength(1);
 		expect(out.guilds[0].name).toBe('B');
 		expect(out.total).toBe(3);
 		expect(out.has_more).toBe(true);
 		expect(out.next_offset).toBe(2);
+	});
+
+	it('rate-limits by IP before validating the bearer token', async () => {
+		process.env.DASHBOARD_API_MATERIALS = '1';
+		validateBearerToken.mockRejectedValue(Object.assign(new Error('bad'), { status: 401, code: 'API_TOKEN_INVALID' }));
+		const req = { url: '/api/public/materials/items', headers: {}, socket: { remoteAddress: '9.9.9.9' } };
+		for (let i = 0; i < IP_MAX_REQUESTS; i += 1) {
+			await expect(handlePublicMaterialItems(req)).rejects.toMatchObject({ code: 'API_TOKEN_INVALID' });
+		}
+		validateBearerToken.mockClear();
+		await expect(handlePublicMaterialItems(req)).rejects.toMatchObject({ code: 'API_RATE_LIMIT' });
+		expect(validateBearerToken).not.toHaveBeenCalled();
 	});
 
 	it('enforcePublicRateLimits via repeated requests', async () => {
