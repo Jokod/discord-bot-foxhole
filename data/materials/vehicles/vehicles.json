@@ -219,6 +219,14 @@
 	},
 	{
 		"faction": [
+			"colonial"
+		],
+		"itemName": "Daimon eO-1 “Siren”",
+		"itemDesc": "The Daimon eO-1 is a specialist bomber that excels at launching torpedoes at enemy naval forces in quick, deadly runs. While not the sturdiest aircraft, requiring backup in a dogfight, they've earned a reputation amongst sailors for the high-pitched keening of its engines as it dives towards its target.",
+		"itemCategory": "vehicles"
+	},
+	{
+		"faction": [
 			"warden"
 		],
 		"itemName": "Devitt Ironhide Mk. IV",

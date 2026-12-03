@@ -108,6 +108,7 @@
 	},
 	{
 		"faction": [
+			"colonial",
 			"warden"
 		],
 		"itemName": "Tenta Torpedo",
