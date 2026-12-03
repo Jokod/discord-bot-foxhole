@@ -5,7 +5,7 @@
 | [../README.md](../README.md) | Overview, features, hosted invite |
 | [USAGE.md](USAGE.md) | Slash commands and boards (players / server admins) |
 | [SELF-HOST.md](SELF-HOST.md) | Operators: install (Node / Docker), env, ops, wiki, dashboard |
-| [MIGRATION.md](MIGRATION.md) | Version upgrades (Mongo scripts) |
+| [MIGRATION.md](MIGRATION.md) | Version upgrades (release notes, Mongo scripts, smoke checks) |
 | [TESTING.md](TESTING.md) | Tests and CI |
 | [API.md](API.md) | Dashboard public JWT API (self-host) |
 | [../CONTRIBUTING.md](../CONTRIBUTING.md) | Code contributors |

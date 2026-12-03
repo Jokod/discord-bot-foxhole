@@ -4,7 +4,7 @@
 	"private": true,
 	"description": "FoxBot maintainer stats dashboard",
 	"engines": {
-		"node": ">=20"
+		"node": ">=24"
 	},
 	"scripts": {
 		"start": "node server.js",
@@ -25,9 +25,9 @@
 		"dotenv": "^17.3.1",
 		"pinia": "^4.0.3",
 		"swagger-ui-dist": "^5.32.14",
-		"vue": "^3.5.41",
+		"vue": "^3.5.46",
 		"vue-chartjs": "^5.3.4",
-		"vue-i18n": "^11.4.2",
+		"vue-i18n": "^11.4.22",
 		"vue-router": "^5.2.0"
 	},
 	"devDependencies": {
@@ -37,11 +37,19 @@
 		"@vue/test-utils": "^2.4.11",
 		"eslint": "^10.0.2",
 		"eslint-plugin-vue": "^10.4.0",
-		"happy-dom": "^20.11.6",
+		"happy-dom": "^21.0.4",
 		"typescript": "^5.9.3",
 		"typescript-eslint": "^8.46.2",
-		"vite": "^8.2.2",
-		"vitest": "^4.1.11",
+		"vite": "^8.3.8",
+		"vitest": "^4.1.12",
 		"vue-tsc": "^3.3.11"
+	},
+	"overrides": {
+		"brace-expansion": "5.0.13",
+		"cross-spawn": "7.1.2",
+		"glob": "14.0.7",
+		"minimatch": "11.0.10",
+		"postcss-selector-parser": "7.2.1",
+		"ws": "8.23.1"
 	}
 }

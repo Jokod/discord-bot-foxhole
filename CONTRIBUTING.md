@@ -23,7 +23,7 @@ Thank you for your interest in contributing to the Discord Bot for Foxhole! This
 
 ### Prerequisites
 
-- Node.js v20.x or higher
+- Node.js v24.x (LTS) or higher
 - MongoDB (local or [MongoDB Atlas](https://www.mongodb.com/atlas))
 - A Discord bot token from the [Discord Developer Portal](https://discord.com/developers/applications)
 

@@ -17,7 +17,7 @@ Public instance / support: [discord.gg/bjkzG9YsX5](https://discord.gg/bjkzG9YsX5
 
 ## Prerequisites
 
-- **Node.js ≥ 20** (LTS) — see `.nvmrc` *(not required if you use Docker)*
+- **Node.js ≥ 24** (LTS) — see `.nvmrc` *(not required if you use Docker)*
 - **MongoDB** (local or Atlas)
 - A Discord bot application ([Developer Portal](https://discord.com/developers/applications)) with a token
 - Optional: **Docker** + Compose for the published image
@@ -178,7 +178,7 @@ Routine **1.0.x** patches: usually no Mongo script — deploy + restart (see [MI
 | New war (wipe game data) | `/server reset` (Manage Server) — preview, then **Confirm** / **Cancel** buttons |
 | Order Logs threads | `/setup logs` or `/server logs` |
 | Stats dashboard (local) | See [Dashboard](#dashboard-stats-localhost) |
-| Dump MongoDB | `make mongo-dump` (`MONGO_ENV_FILE=.env.prod`; uses local `mongodump` or Docker `mongo:7`) |
+| Dump MongoDB | `make mongo-dump` (`MONGO_ENV_FILE=.env.prod`, `MONGO_DUMP_DIR=var/mongo-dump`; uses local `mongodump` or Docker `mongo:7`, override with `MONGO_TOOLS_IMAGE`) |
 | Restore dump | `make mongo-restore` (latest under `var/mongo-dump/`, or `MONGO_RESTORE_DIR=…`) |
 
 ### GitHub releases → Discord (optional)

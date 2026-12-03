@@ -2,20 +2,20 @@
 # docker build -f .docker/Dockerfile -t foxbot:local .
 
 # Native Node for npm (avoids QEMU SIGILL on arm64 cross-builds)
-FROM --platform=$BUILDPLATFORM node:20-alpine AS deps
+FROM --platform=$BUILDPLATFORM node:24-alpine AS deps
 WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 
 # Dashboard frontend (Vue/Vite build) + runtime deps of the dashboard project
-FROM --platform=$BUILDPLATFORM node:20-alpine AS dashboard
+FROM --platform=$BUILDPLATFORM node:24-alpine AS dashboard
 WORKDIR /app/.dashboard
 COPY .dashboard/package.json .dashboard/package-lock.json ./
 RUN npm ci && npm cache clean --force
 COPY .dashboard/ ./
 RUN npm run build && npm prune --omit=dev
 
-FROM node:20-alpine AS runner
+FROM node:24-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
