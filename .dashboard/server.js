@@ -14,6 +14,8 @@ const { createAuthPayload, createRequestHandler, publicLinks } = require('./lib/
 const { listCatalog } = require('./lib/materials');
 const { defaultStore: wikiSyncStore } = require('./lib/wiki/sync');
 const { createPublicDataLoader } = require('./lib/api/public');
+const { adminT } = require('../utils/adminI18n.js');
+const { getAppVersion } = require('../utils/version.js');
 const { validateJwtSecretAtBoot, ensureTokenIndexes } = require('./lib/api/tokens');
 
 const PORT = Number(process.env.DASHBOARD_PORT) || 3847;
@@ -77,6 +79,13 @@ const requestHandler = createRequestHandler({
 });
 
 async function main() {
+	console.log(adminT('LOG_APP_STARTING', {
+		name: 'FoxBot dashboard',
+		version: getAppVersion(),
+		node: process.version,
+		env: path.basename(ENV_PATH),
+	}));
+
 	const url = process.env.MONGODB_URL;
 	if (!url) {
 		console.error('MONGODB_URL requis (.env à la racine du projet).');

@@ -41,9 +41,6 @@ jobs:
       - name: i18n key parity (en/es/fr/ru/zh-cn + ORDER_*)
         run: node scripts/check-i18n-parity.js
 
-      - name: Version parity (root ↔ dashboard)
-        run: node scripts/check-version-parity.js
-
       - name: Dashboard build (type-check + Vite)
         run: npm run build --prefix .dashboard
 

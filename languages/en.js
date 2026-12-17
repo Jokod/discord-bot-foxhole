@@ -378,4 +378,5 @@ module.exports = {
 	LOG_ORDER_FAIL_MORE: ', +%count% more',
 	LOG_ORDER_SYNC_NOTE_ACCESS_DENIED: ' access_denied=%count%',
 	LOG_ORDER_SYNC_NOTE_REMOVED: ' removed=%count%',
+	LOG_APP_STARTING: 'Starting %name% %version% (Node %node%, env %env%)',
 };

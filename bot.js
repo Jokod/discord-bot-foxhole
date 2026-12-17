@@ -14,6 +14,7 @@ const { buildBotInviteUrl } = require('./utils/discordAccess.js');
 const { Server, OrderBoard, Operation } = require('./data/models.js');
 const Translate = require('./utils/translations.js');
 const { adminT } = require('./utils/adminI18n.js');
+const { getAppVersion } = require('./utils/version.js');
 const { registerProcessAlerts, registerMongoAlerts, reportMongoStartupAttempt } = require('./utils/monitoring.js');
 
 const configureDns = () => {
@@ -213,10 +214,13 @@ const startBot = async () => {
 };
 
 const boot = async () => {
+	console.log(adminT('LOG_APP_STARTING', {
+		name: 'FoxBot',
+		version: getAppVersion(),
+		node: process.version,
+		env: process.env.APP_ENV ?? '-',
+	}));
 	assertRequiredEnv();
-	process.on('unhandledRejection', (reason) => {
-		console.error('[foxbot] Unhandled promise rejection:', reason);
-	});
 	configureDns();
 	registerProcessAlerts();
 	void registerSlashCommands();

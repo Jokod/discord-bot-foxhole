@@ -34,6 +34,10 @@ COPY --chown=foxbot:foxbot . .
 COPY --from=dashboard --chown=foxbot:foxbot /app/.dashboard/dist ./.dashboard/dist
 COPY --from=dashboard --chown=foxbot:foxbot /app/.dashboard/node_modules ./.dashboard/node_modules
 
+# Version shown in logs and the dashboard: the git tag (set by the Docker workflow), not package.json.
+ARG APP_VERSION=
+ENV APP_VERSION=$APP_VERSION
+
 USER foxbot
 
 CMD ["node", "bot.js"]

@@ -127,6 +127,7 @@ Reference: [`.env.dist`](../.env.dist).
 | `TEST_GUILD_ID` | recommended in `dev` | Test guild |
 | `APP_ENV` | yes | `dev` or `prod` |
 | `TZ` | no | Timezone (e.g. `Europe/Paris`) |
+| `APP_VERSION` | no | Version shown in startup logs and compared with the latest release by the dashboard. Set automatically in the published image from the git tag; outside Docker it falls back to `git describe --tags`, then `dev` |
 | `LANGUAGE` | no | Language of console logs and operator alerts: `en` (default), `fr`, `es`, `ru`, `zh-cn` (POSIX values such as `fr_FR.UTF-8` also work). Server messages follow each guild's own language |
 | `ALERT_WEBHOOK_URL` | no | Discord webhook (private channel) that receives operator alerts: MongoDB down > 30 s or unreachable at startup, unhandled rejections (except Discord API errors), crashes. Unset = logs only |
 | `BLOCKED_GUILD_IDS` | no | Comma-separated guild IDs the bot must leave / refuse (env blocklist; not removable from the dashboard UI) |

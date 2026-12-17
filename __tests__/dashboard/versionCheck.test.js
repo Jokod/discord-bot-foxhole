@@ -9,6 +9,7 @@ const {
 	resetVersionCacheForTests,
 	CACHE_TTL_MS,
 } = require('../../.dashboard/lib/versionCheck');
+const { getAppVersion } = require('../../utils/version.js');
 
 describe('versionCheck', () => {
 	beforeEach(() => {
@@ -16,8 +17,10 @@ describe('versionCheck', () => {
 	});
 
 	it('getLocalVersion et normalizeVersion', () => {
-		expect(getLocalVersion({ version: '1.2.3' })).toBe('1.2.3');
-		expect(getLocalVersion({})).toBe('');
+		expect(getLocalVersion('1.2.3')).toBe('1.2.3');
+		expect(getLocalVersion(' 1.2.3 ')).toBe('1.2.3');
+		expect(getLocalVersion('')).toBe('');
+		expect(getLocalVersion(null)).toBe('');
 		expect(getLocalVersion()).toMatch(/^\d+\.\d+\.\d+/);
 		expect(normalizeVersion('v1.0.7')).toBe('1.0.7');
 		expect(normalizeVersion(' 1.0.7 ')).toBe('1.0.7');
@@ -48,9 +51,53 @@ describe('versionCheck', () => {
 		expect(compareSemver('1.0', '1.0.0')).toBe(0);
 	});
 
+	it('getLocalVersion utilise la version de l\'app par défaut', () => {
+		expect(getLocalVersion()).toBe(getAppVersion());
+	});
+
+	it('compareSemver: une pré-release est inférieure à sa release', () => {
+		expect(compareSemver('1.1.0', '1.1.0-rc.1')).toBe(1);
+		expect(compareSemver('1.1.0-rc.1', '1.1.0')).toBe(-1);
+		expect(compareSemver('1.1.0-rc.2', '1.1.0-rc.1')).toBe(1);
+		expect(compareSemver('1.1.0-rc.1', '1.1.0-rc.1')).toBe(0);
+		expect(compareSemver('1.1.0-rc.10', '1.1.0-rc.2')).toBe(1);
+		expect(compareSemver('1.1.0-rc.1', '1.1.0-rc.2')).toBe(-1);
+		expect(compareSemver('1.1.0-rc', '1.1.0-rc.1')).toBe(-1);
+		expect(compareSemver('1.1.0-rc.1', '1.1.0-rc')).toBe(1);
+		expect(compareSemver('1.1.0-1', '1.1.0-rc')).toBe(-1);
+		expect(compareSemver('1.1.0-rc', '1.1.0-1')).toBe(1);
+		expect(compareSemver('1.1.0-beta', '1.1.0-alpha')).toBe(1);
+		expect(compareSemver('1.1.0-alpha', '1.1.0-beta')).toBe(-1);
+		expect(compareSemver('1.0.13', '1.1.0-rc.1')).toBe(-1);
+	});
+
+	it.each(['dev', '1.0.13-5-gabc1234', '1.0.13-dirty', '1.0.13-5-gabc1234-dirty', 'not-a-version'])(
+		'getVersionStatus ne compare pas une version locale %s',
+		async (version) => {
+			const fetchFn = jest.fn();
+			await expect(getVersionStatus({ version, githubUrl: 'https://github.com/a/b', fetchFn })).resolves.toEqual({
+				local: version,
+				latest: null,
+				updateAvailable: false,
+				releaseUrl: null,
+			});
+			expect(fetchFn).not.toHaveBeenCalled();
+		},
+	);
+
+	it('getVersionStatus propose la release finale à une rc', async () => {
+		const fetchFn = jest.fn().mockResolvedValue({
+			ok: true,
+			json: async () => ({ tag_name: '1.1.0', html_url: 'https://github.com/a/b/releases/tag/1.1.0' }),
+		});
+
+		await expect(getVersionStatus({ version: '1.1.0-rc.1', githubUrl: 'https://github.com/a/b', fetchFn }))
+			.resolves.toMatchObject({ local: '1.1.0-rc.1', latest: '1.1.0', updateAvailable: true });
+	});
+
 	it('getVersionStatus sans github / fetch', async () => {
 		await expect(getVersionStatus({
-			pkg: { version: '1.0.7' },
+			version: '1.0.7',
 			githubUrl: '',
 		})).resolves.toEqual({
 			local: '1.0.7',
@@ -60,12 +107,12 @@ describe('versionCheck', () => {
 		});
 
 		await expect(getVersionStatus({
-			pkg: { version: '' },
+			version: '',
 			githubUrl: 'https://github.com/a/b',
 		})).resolves.toMatchObject({ updateAvailable: false, local: '' });
 
 		await expect(getVersionStatus({
-			pkg: { version: '1.0.0' },
+			version: '1.0.0',
 			githubUrl: 'https://github.com/a/b',
 			fetchFn: null,
 		})).resolves.toMatchObject({ updateAvailable: false });
@@ -85,7 +132,7 @@ describe('versionCheck', () => {
 			.mockReturnValueOnce(1_000 + CACHE_TTL_MS + 1);
 
 		const first = await getVersionStatus({
-			pkg: { version: '1.0.7' },
+			version: '1.0.7',
 			githubUrl: 'https://github.com/Jokod/discord-bot-foxhole',
 			fetchFn,
 			now,
@@ -99,7 +146,7 @@ describe('versionCheck', () => {
 		expect(fetchFn).toHaveBeenCalledTimes(1);
 
 		const cached = await getVersionStatus({
-			pkg: { version: '1.0.7' },
+			version: '1.0.7',
 			githubUrl: 'https://github.com/Jokod/discord-bot-foxhole',
 			fetchFn,
 			now,
@@ -112,7 +159,7 @@ describe('versionCheck', () => {
 			json: async () => ({ tag_name: '1.0.7', html_url: '' }),
 		});
 		const refreshed = await getVersionStatus({
-			pkg: { version: '1.0.7' },
+			version: '1.0.7',
 			githubUrl: 'https://github.com/Jokod/discord-bot-foxhole',
 			fetchFn,
 			now,
@@ -146,7 +193,7 @@ describe('versionCheck', () => {
 		const prevFetch = globalThis.fetch;
 		globalThis.fetch = fetchFn;
 		try {
-			const status = await getVersionStatus({ pkg: { version: '1.0.0' } });
+			const status = await getVersionStatus({ version: '1.0.0' });
 			expect(status.updateAvailable).toBe(true);
 			expect(status.latest).toBe('9.9.9');
 			expect(fetchFn).toHaveBeenCalled();
@@ -160,14 +207,14 @@ describe('versionCheck', () => {
 
 	it('getVersionStatus fallbacks silencieux', async () => {
 		await expect(getVersionStatus({
-			pkg: { version: '1.0.0' },
+			version: '1.0.0',
 			githubUrl: 'https://github.com/a/b',
 			fetchFn: jest.fn().mockResolvedValue({ ok: false }),
 		})).resolves.toMatchObject({ updateAvailable: false, latest: null });
 
 		resetVersionCacheForTests();
 		await expect(getVersionStatus({
-			pkg: { version: '1.0.0' },
+			version: '1.0.0',
 			githubUrl: 'https://github.com/a/b',
 			fetchFn: jest.fn().mockResolvedValue({
 				ok: true,
@@ -177,14 +224,14 @@ describe('versionCheck', () => {
 
 		resetVersionCacheForTests();
 		await expect(getVersionStatus({
-			pkg: { version: '1.0.0' },
+			version: '1.0.0',
 			githubUrl: 'https://github.com/a/b',
 			fetchFn: jest.fn().mockRejectedValue(new Error('network')),
 		})).resolves.toMatchObject({ updateAvailable: false });
 
 		resetVersionCacheForTests();
 		await expect(getVersionStatus({
-			pkg: { version: '1.0.0' },
+			version: '1.0.0',
 			githubUrl: 'https://github.com/a/b',
 			fetchFn: jest.fn().mockResolvedValue({
 				ok: true,
@@ -199,7 +246,7 @@ describe('versionCheck', () => {
 	it('getVersionStatus caches failures briefly (no GitHub hammering)', async () => {
 		let t = 1000;
 		const fetchFn = jest.fn().mockRejectedValue(new Error('network'));
-		const opts = { pkg: { version: '1.0.0' }, githubUrl: 'https://github.com/a/b', fetchFn, now: () => t };
+		const opts = { version: '1.0.0', githubUrl: 'https://github.com/a/b', fetchFn, now: () => t };
 		await getVersionStatus(opts);
 		await getVersionStatus(opts);
 		expect(fetchFn).toHaveBeenCalledTimes(1);

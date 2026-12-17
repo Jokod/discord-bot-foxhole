@@ -378,4 +378,5 @@ module.exports = {
 	LOG_ORDER_FAIL_MORE: ', ещё +%count%',
 	LOG_ORDER_SYNC_NOTE_ACCESS_DENIED: ' доступ_запрещён=%count%',
 	LOG_ORDER_SYNC_NOTE_REMOVED: ' удалено=%count%',
+	LOG_APP_STARTING: 'Запуск %name% %version% (Node %node%, окружение %env%)',
 };

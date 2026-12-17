@@ -1,6 +1,6 @@
 'use strict';
 
-const rootPkg = require('../../package.json');
+const { getAppVersion } = require('../../utils/version.js');
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
 const FAILURE_TTL_MS = 5 * 60 * 1000;
@@ -9,8 +9,8 @@ const FETCH_TIMEOUT_MS = 5000;
 /** @type {{ at: number, payload: object } | null} */
 let cache = null;
 
-function getLocalVersion(pkg = rootPkg) {
-	return String(pkg?.version || '').trim();
+function getLocalVersion(version = getAppVersion()) {
+	return String(version || '').trim();
 }
 
 function normalizeVersion(raw) {
@@ -32,15 +32,48 @@ function parseGithubRepo(githubUrl) {
 	}
 }
 
+/** A released version: "1.2.3", optionally with a pre-release suffix ("1.2.3-rc.1"). */
+const RELEASE_VERSION_RE = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
+
+function parseVersion(raw) {
+	const [core, ...pre] = normalizeVersion(raw).split('-');
+	return {
+		core: core.split('.').map((n) => parseInt(n, 10) || 0),
+		pre: pre.length ? pre.join('-').split('.') : [],
+	};
+}
+
+/** Semver precedence: a pre-release ("1.1.0-rc.1") is lower than its release ("1.1.0"). */
 function compareSemver(a, b) {
-	const pa = normalizeVersion(a).split('.').map((n) => parseInt(n, 10) || 0);
-	const pb = normalizeVersion(b).split('.').map((n) => parseInt(n, 10) || 0);
-	const len = Math.max(pa.length, pb.length);
+	const va = parseVersion(a);
+	const vb = parseVersion(b);
+	const len = Math.max(va.core.length, vb.core.length);
 	for (let i = 0; i < len; i++) {
-		const x = pa[i] || 0;
-		const y = pb[i] || 0;
+		const x = va.core[i] || 0;
+		const y = vb.core[i] || 0;
 		if (x > y) return 1;
 		if (x < y) return -1;
+	}
+	if (!va.pre.length && !vb.pre.length) return 0;
+	if (!va.pre.length) return 1;
+	if (!vb.pre.length) return -1;
+	const preLen = Math.max(va.pre.length, vb.pre.length);
+	for (let i = 0; i < preLen; i++) {
+		const x = va.pre[i];
+		const y = vb.pre[i];
+		if (x === undefined) return -1;
+		if (y === undefined) return 1;
+		const nx = /^\d+$/.test(x);
+		const ny = /^\d+$/.test(y);
+		if (nx && ny) {
+			if (Number(x) !== Number(y)) return Number(x) > Number(y) ? 1 : -1;
+		}
+		else if (nx !== ny) {
+			return nx ? -1 : 1;
+		}
+		else if (x !== y) {
+			return x > y ? 1 : -1;
+		}
 	}
 	return 0;
 }
@@ -60,16 +93,20 @@ function noUpdate(local) {
  * @param {typeof fetch} [opts.fetchFn]
  * @param {() => number} [opts.now]
  * @param {number} [opts.cacheTtlMs]
- * @param {object} [opts.pkg]
+ * @param {string} [opts.version] version of the running app (default: {@link getAppVersion})
  */
 async function getVersionStatus(opts = {}) {
-	const local = getLocalVersion(opts.pkg);
+	const local = getLocalVersion(opts.version);
 	const githubUrl = opts.githubUrl ?? process.env.GITHUB_URL;
 	const fetchFn = opts.fetchFn || globalThis.fetch;
 	const now = opts.now || Date.now;
 	const ttl = opts.cacheTtlMs ?? CACHE_TTL_MS;
 
 	if (!local) return noUpdate('');
+	// "dev" or a local git build ("1.0.13-5-gabc1234", "1.0.13-dirty") has no release to compare against.
+	if (!RELEASE_VERSION_RE.test(normalizeVersion(local)) || /-(?:\d+-g[0-9a-f]+|dirty)/.test(local)) {
+		return noUpdate(local);
+	}
 
 	if (cache && (now() - cache.at) < (cache.failed ? Math.min(FAILURE_TTL_MS, ttl) : ttl)) {
 		return { ...cache.payload, local };

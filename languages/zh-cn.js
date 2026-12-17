@@ -378,4 +378,5 @@ module.exports = {
 	LOG_ORDER_FAIL_MORE: '，另有 +%count% 个',
 	LOG_ORDER_SYNC_NOTE_ACCESS_DENIED: ' 无权限=%count%',
 	LOG_ORDER_SYNC_NOTE_REMOVED: ' 已移除=%count%',
+	LOG_APP_STARTING: '正在启动 %name% %version%（Node %node%，环境 %env%）',
 };
