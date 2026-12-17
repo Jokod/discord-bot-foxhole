@@ -44,7 +44,8 @@ export const useSummaryStore = defineStore('summary', () => {
 		if (timer) clearInterval(timer);
 		timer = null;
 		if (enabled && !isDefault) {
-			timer = setInterval(() => load(true), 60000);
+			// Failure is already exposed through `error`: don't leak an unhandled rejection.
+			timer = setInterval(() => { load(true).catch(() => {}); }, 60000);
 		}
 	}
 

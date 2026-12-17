@@ -5,10 +5,16 @@
     @click.self="close"
   >
     <div
+      ref="card"
       class="modal-card"
       role="dialog"
+      aria-modal="true"
+      aria-labelledby="guildModalTitle"
+      tabindex="-1"
     >
-      <h3>{{ title }}</h3>
+      <h3 id="guildModalTitle">
+        {{ title }}
+      </h3>
       <p class="sub">
         {{ hint }}
       </p>
@@ -60,6 +66,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue';
+import { useDialogA11y } from '@/composables/useDialogA11y';
 import { useI18n } from 'vue-i18n';
 import { api } from '@/api/client';
 import { useSummaryStore } from '@/stores/summary';
@@ -69,6 +76,7 @@ const { t } = useI18n();
 const ui = useUiStore();
 const summary = useSummaryStore();
 const modal = computed(() => ui.guildModal);
+const card = ref<HTMLElement | null>(null);
 const confirmText = ref('');
 const message = ref('');
 const dryRun = ref(true);
@@ -96,6 +104,8 @@ function close() {
 	error.value = '';
 	report.value = '';
 }
+
+useDialogA11y(card, () => Boolean(modal.value), () => close());
 
 async function submit() {
 	if (!modal.value?.guild) return;

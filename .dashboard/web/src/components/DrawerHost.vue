@@ -12,8 +12,11 @@
   >
     <aside
       v-if="ui.drawerOpen"
+      ref="panel"
       class="drawer"
-      aria-hidden="false"
+      role="dialog"
+      :aria-label="drawerTitle"
+      tabindex="-1"
     >
       <div class="drawer-header">
         <strong>{{ drawerTitle }}</strong>
@@ -109,20 +112,24 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
 import GuildDrawerBody from '@/components/GuildDrawerBody.vue';
 import MaterialDrawerBody from '@/components/MaterialDrawerBody.vue';
+import { useDialogA11y } from '@/composables/useDialogA11y';
 import { useUiStore } from '@/stores/ui';
 
 const { t } = useI18n();
 const ui = useUiStore();
+const panel = ref<HTMLElement | null>(null);
 const drawerTitle = computed(() => ui.drawerKind === 'material' ? t('materials.drawerTitle') : t('drawer.title'));
 const blocked = computed(() => Boolean(ui.selectedGuild?.blocked || ui.selectedGuild?.blocked_source));
 const canUnblacklist = computed(() => {
 	const s = ui.selectedGuild?.blocked_source;
 	return s === 'mongo' || s === 'both';
 });
+useDialogA11y(panel, () => ui.drawerOpen, () => ui.closeDrawer());
+
 function openModal(action: string) {
 	if (!ui.selectedGuild) return;
 	ui.guildModal = { action, guild: ui.selectedGuild };

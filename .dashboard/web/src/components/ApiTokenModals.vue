@@ -5,10 +5,16 @@
     @click.self="cancel"
   >
     <div
+      ref="createCard"
       class="modal-card"
       role="dialog"
+      aria-modal="true"
+      aria-labelledby="apiTokenCreateTitle"
+      tabindex="-1"
     >
-      <h3>{{ t('profile.apiTokens.create') }}</h3>
+      <h3 id="apiTokenCreateTitle">
+        {{ t('profile.apiTokens.create') }}
+      </h3>
       <label class="field"><span>{{ t('profile.apiTokens.colLabel') }}</span><input v-model="label"></label>
       <label class="field"><span>{{ t('profile.currentPassword') }}</span><input
         v-model="password"
@@ -75,10 +81,16 @@
     class="modal-backdrop"
   >
     <div
+      ref="revealCard"
       class="modal-card token-reveal-card"
       role="dialog"
+      aria-modal="true"
+      aria-labelledby="apiTokenRevealTitle"
+      tabindex="-1"
     >
-      <h3>{{ t('profile.apiTokens.revealTitle') }}</h3>
+      <h3 id="apiTokenRevealTitle">
+        {{ t('profile.apiTokens.revealTitle') }}
+      </h3>
       <p class="token-reveal-warn">
         {{ t('profile.apiTokens.revealWarn') }}
       </p>
@@ -105,6 +117,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
 import { useI18n } from 'vue-i18n';
+import { useDialogA11y } from '@/composables/useDialogA11y';
 import { api } from '@/api/client';
 import { API_SCOPE_DEFS } from '@/lib/apiScopes';
 import { useAuthStore } from '@/stores/auth';
@@ -122,11 +135,17 @@ const selectedScopes = ref<string[]>([]);
 const error = ref('');
 const copied = ref(false);
 let copiedTimer: ReturnType<typeof setTimeout> | null = null;
+const createCard = ref<HTMLElement | null>(null);
+const revealCard = ref<HTMLElement | null>(null);
 
 const scopeOptions = computed(() => {
 	const enabled = new Set(auth.user?.api?.scopes || []);
 	return API_SCOPE_DEFS.filter((s) => enabled.has(s.id));
 });
+
+useDialogA11y(createCard, () => ui.apiTokenModalOpen, () => cancel());
+// The token is shown once: no Esc shortcut here, closing stays an explicit click.
+useDialogA11y(revealCard, () => Boolean(ui.apiTokenReveal));
 
 async function create() {
 	error.value = '';

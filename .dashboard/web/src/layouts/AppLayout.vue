@@ -192,7 +192,7 @@
       <nav
         v-if="linksVisible"
         class="footer-links"
-        aria-label="Links"
+        :aria-label="t('footer.links')"
       >
         <a
           v-if="auth.user?.links?.discord"

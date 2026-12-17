@@ -74,6 +74,23 @@ describe('GuildModal', () => {
 		expect(body.dry_run).toBe(true);
 	});
 
+	it('est un dialog modal nommé, et Esc le ferme', async () => {
+		const { wrapper } = mountWithPlugins(GuildModal);
+		const ui = useUiStore();
+		ui.guildModal = { action: 'blacklist', guild };
+		await wrapper.vm.$nextTick();
+
+		const dialog = wrapper.get('[role="dialog"]');
+		expect(dialog.attributes('aria-modal')).toBe('true');
+		const labelId = dialog.attributes('aria-labelledby') as string;
+		expect(wrapper.get(`#${labelId}`).text()).not.toBe('');
+
+		document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+		await wrapper.vm.$nextTick();
+		expect(ui.guildModal).toBeNull();
+		wrapper.unmount();
+	});
+
 	it('ferme via cancel', async () => {
 		const { wrapper } = mountWithPlugins(GuildModal);
 		const ui = useUiStore();

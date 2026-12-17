@@ -73,6 +73,7 @@ onMounted(() => contacts.load(false));
 
 const metaHtml = computed(() => {
 	if (contacts.loading) return t('contacts.metaLoading');
+	if (contacts.error) return `<span class="error">${fmt.escapeHtml(contacts.error)}</span>`;
 	if (!contacts.data) return t('contacts.metaIdle');
 	const k = contacts.data.kpis;
 	if (!contacts.data.discord_token) return `<span class="error">${t('contacts.noToken')}</span>`;
