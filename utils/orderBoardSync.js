@@ -7,10 +7,13 @@ const {
 	buildOrderComponents,
 } = require('../interactions/embeds/orderBoard.js');
 const { getPrioritySortRank } = require('./material-priority.js');
-const { createLogThread } = require('./orderBoardLog.js');
+const { createLogThread, deleteOrderLogThread } = require('./orderBoardLog.js');
+const { adminT } = require('./adminI18n.js');
 
 const refreshTimers = new Map();
 const REFRESH_DEBOUNCE_MS = 300;
+/** Discord REST error code: Unknown Channel. */
+const DISCORD_UNKNOWN_CHANNEL = 10003;
 
 function guildLabel(client, guildId) {
 	return client?.guilds?.cache?.get(guildId)?.name ?? guildId;
@@ -95,7 +98,7 @@ async function bootstrapOrderBoard(channel, client, board) {
 		await createLogThread(channel, board, translations);
 	}
 	catch (err) {
-		console.error(`[OrderBoard] log thread failed for serveur ${guildLabel(client, board.guild_id)} (board ${board._id}):`, err.message);
+		console.error(adminT('LOG_ORDER_LOG_THREAD_FAILED', { guild: guildLabel(client, board.guild_id), board: board._id }), err.message);
 	}
 	return msg;
 }
@@ -110,7 +113,11 @@ async function refreshOrderBoard(client, board, channel) {
 
 	const fresh = await OrderBoard.findById(board._id);
 	if (!fresh) {
-		console.warn(`[OrderBoard] refresh skipped for serveur ${guildLabel(client, board.guild_id)} (board ${board._id}): board no longer in DB`);
+		console.warn(adminT('LOG_ORDER_REFRESH_SKIPPED', {
+			guild: guildLabel(client, board.guild_id),
+			board: board._id,
+			reason: adminT('LOG_ORDER_REASON_BOARD_GONE'),
+		}));
 		return false;
 	}
 
@@ -122,11 +129,26 @@ async function refreshOrderBoard(client, board, channel) {
 			return null;
 		});
 	}
+	if (fetchError?.code === DISCORD_UNKNOWN_CHANNEL) {
+		// Channel deleted while the bot was offline (the channelDelete event was missed).
+		await deleteOrderBoard(fresh, null, client);
+		console.warn(adminT('LOG_ORDER_BOARD_REMOVED', {
+			guild: guildLabel(client, fresh.guild_id),
+			board: fresh._id,
+			channel: fresh.channel_id,
+		}));
+		return false;
+	}
 	if (!textChannel?.isTextBased?.()) {
 		const reason = textChannel
-			? 'channel is not text-based'
-			: `channel ${fresh.channel_id} not fetchable${fetchError ? ` (${fetchError.code ?? ''} ${fetchError.message})` : ''}`;
-		console.warn(`[OrderBoard] refresh skipped for serveur ${guildLabel(client, fresh.guild_id)} (board ${fresh._id}): ${reason}`);
+			? adminT('LOG_ORDER_REASON_NOT_TEXT')
+			: adminT('LOG_ORDER_REASON_NOT_FETCHABLE', { channel: fresh.channel_id })
+				+ (fetchError ? ` (${fetchError.code ?? ''} ${fetchError.message})` : '');
+		console.warn(adminT('LOG_ORDER_REFRESH_SKIPPED', {
+			guild: guildLabel(client, fresh.guild_id),
+			board: fresh._id,
+			reason,
+		}));
 		return false;
 	}
 
@@ -182,6 +204,25 @@ async function deleteOrderTrackedMessages(guildId, boardMongoId, channel = null,
 	});
 }
 
+/**
+ * Removes a board everywhere: lines, log thread, tracked Discord messages, then the board itself.
+ * @param {object} board
+ * @param {import('discord.js').TextChannel|null} [channel] resolved channel, null when it no longer exists
+ * @param {import('discord.js').Client|null} [client]
+ * @returns {Promise<object>} the deleted board
+ */
+async function deleteOrderBoard(board, channel = null, client = null) {
+	const resolvedClient = client ?? channel?.client ?? null;
+
+	await OrderLine.deleteMany({ guild_id: board.guild_id, board_id: String(board._id) });
+	if (resolvedClient) {
+		await deleteOrderLogThread(resolvedClient, board);
+	}
+	await deleteOrderTrackedMessages(board.guild_id, board._id, channel, resolvedClient);
+	await OrderBoard.deleteOne({ _id: board._id });
+	return board;
+}
+
 function refreshOrderBoardDebounced(client, board, channel) {
 	const key = String(board._id);
 	const existing = refreshTimers.get(key);
@@ -198,7 +239,7 @@ function refreshOrderBoardDebounced(client, board, channel) {
 			}
 			catch (err) {
 				resolve(false);
-				console.error(`[OrderBoard] debounced refresh failed for serveur ${guildLabel(client, board.guild_id)} (board ${key}):`, err.message);
+				console.error(adminT('LOG_ORDER_DEBOUNCED_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: key }), err.message);
 			}
 		}, REFRESH_DEBOUNCE_MS);
 		refreshTimers.set(key, { timer, resolve });
@@ -220,10 +261,10 @@ async function syncAllOrderBoards(client) {
 		}
 		catch (err) {
 			fail += 1;
-			console.error(`[OrderBoard] refresh failed for serveur ${guildLabel(client, board.guild_id)} (board ${board._id}):`, err.message);
+			console.error(adminT('LOG_ORDER_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: board._id }), err.message);
 		}
 	}
-	console.log(`[OrderBoard] syncAllOrderBoards done: ok=${ok} fail=${fail} total=${boards.length}`);
+	console.log(adminT('LOG_ORDER_SYNC_DONE', { ok, fail, total: boards.length }));
 	return { ok, fail, total: boards.length };
 }
 
@@ -234,5 +275,6 @@ module.exports = {
 	refreshOrderBoard,
 	refreshOrderBoardDebounced,
 	deleteOrderTrackedMessages,
+	deleteOrderBoard,
 	syncAllOrderBoards,
 };

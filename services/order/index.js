@@ -4,9 +4,8 @@ const {
 	bootstrapOrderBoard,
 	refreshOrderBoard,
 	refreshOrderBoardDebounced,
-	deleteOrderTrackedMessages,
+	deleteOrderBoard,
 } = require('../../utils/orderBoardSync.js');
-const { deleteOrderLogThread } = require('../../utils/orderBoardLog.js');
 
 const {
 	DEFAULT_PRIORITY,
@@ -118,17 +117,23 @@ async function createBoard({
 }
 
 async function deleteBoard(board, channel = null, client = null) {
-	const guildId = board.guild_id;
-	const boardId = String(board._id);
-	const resolvedClient = client ?? channel?.client ?? null;
+	return deleteOrderBoard(board, channel, client);
+}
 
-	await OrderLine.deleteMany({ guild_id: guildId, board_id: boardId });
-	if (resolvedClient) {
-		await deleteOrderLogThread(resolvedClient, board);
+/**
+ * Remove every order board of a Discord channel that no longer exists (boards, lines, tracked messages).
+ * @param {string} guildId
+ * @param {string} channelId
+ * @param {import('discord.js').Client} [client]
+ * @returns {Promise<object[]>} the deleted boards
+ */
+async function deleteBoardsByChannel(guildId, channelId, client = null) {
+	if (!guildId || !channelId) return [];
+	const boards = await OrderBoard.find({ guild_id: guildId, channel_id: String(channelId) });
+	for (const board of boards) {
+		await deleteBoard(board, null, client);
 	}
-	await deleteOrderTrackedMessages(guildId, board._id, channel, resolvedClient);
-	await OrderBoard.deleteOne({ _id: board._id });
-	return board;
+	return boards;
 }
 
 /**
@@ -371,6 +376,7 @@ module.exports = {
 	createBoard,
 	deleteBoard,
 	deleteBoardsByOperation,
+	deleteBoardsByChannel,
 	closeBoard,
 	reopenBoard,
 	setSelectedLine,

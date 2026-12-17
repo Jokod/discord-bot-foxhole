@@ -69,6 +69,24 @@ async function cleanupGuildData(guildId, options = {}) {
 }
 
 /**
+ * Removes the channel-bound data that is not an order board (notification subscriptions and
+ * tracked messages) once a channel no longer exists. Order boards go through the order service.
+ * @param {string} guildId
+ * @param {string} channelId
+ * @returns {Promise<{ notifications: number, trackedMessages: number }>}
+ */
+async function cleanupDeletedChannelData(guildId, channelId) {
+	const [notificationsRes, trackedMessagesRes] = await Promise.all([
+		NotificationSubscription.deleteMany({ guild_id: guildId, channel_id: channelId }),
+		TrackedMessage.deleteMany({ server_id: guildId, channel_id: channelId }),
+	]);
+	return {
+		notifications: notificationsRes.deletedCount ?? 0,
+		trackedMessages: trackedMessagesRes.deletedCount ?? 0,
+	};
+}
+
+/**
  * @returns {Promise<number>}
  */
 async function purgeEmptyStatsRecords() {
@@ -78,4 +96,9 @@ async function purgeEmptyStatsRecords() {
 	return result.deletedCount ?? 0;
 }
 
-module.exports = { cleanupGuildData, purgeEmptyStatsRecords, hasEmptyStatsName };
+module.exports = {
+	cleanupGuildData,
+	cleanupDeletedChannelData,
+	purgeEmptyStatsRecords,
+	hasEmptyStatsName,
+};

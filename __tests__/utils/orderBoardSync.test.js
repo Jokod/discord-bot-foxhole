@@ -21,6 +21,8 @@ const mockFindById = jest.fn();
 const mockFindOneAndUpdate = jest.fn();
 const mockOrderBoardFind = jest.fn();
 const mockOrderBoardUpdateOne = jest.fn().mockResolvedValue({});
+const mockOrderBoardDeleteOne = jest.fn().mockResolvedValue({});
+const mockOrderLineDeleteMany = jest.fn().mockResolvedValue({});
 const mockOrderLineFind = jest.fn();
 const mockTrackedFind = jest.fn();
 const mockTrackedDeleteMany = jest.fn();
@@ -32,9 +34,11 @@ jest.mock('../../data/models.js', () => ({
 		findOneAndUpdate: (...args) => mockFindOneAndUpdate(...args),
 		find: (...args) => mockOrderBoardFind(...args),
 		updateOne: (...args) => mockOrderBoardUpdateOne(...args),
+		deleteOne: (...args) => mockOrderBoardDeleteOne(...args),
 	},
 	OrderLine: {
 		find: (...args) => mockOrderLineFind(...args),
+		deleteMany: (...args) => mockOrderLineDeleteMany(...args),
 	},
 	TrackedMessage: {
 		find: (...args) => mockTrackedFind(...args),
@@ -52,9 +56,10 @@ const {
 	refreshOrderBoard,
 	refreshOrderBoardDebounced,
 	deleteOrderTrackedMessages,
+	deleteOrderBoard,
 	syncAllOrderBoards,
 } = require('../../utils/orderBoardSync.js');
-const { createLogThread } = require('../../utils/orderBoardLog.js');
+const { createLogThread, deleteOrderLogThread } = require('../../utils/orderBoardLog.js');
 
 describe('orderBoardSync', () => {
 	beforeEach(() => {
@@ -278,10 +283,48 @@ describe('orderBoardSync', () => {
 		await bootstrapOrderBoard(channel, client, board);
 
 		expect(errSpy).toHaveBeenCalledWith(
-			expect.stringContaining('[OrderBoard] log thread failed for serveur g1 (board b1):'),
+			expect.stringContaining('[OrderBoard] Log thread failed for server g1 (board b1):'),
 			'thread fail',
 		);
 		errSpy.mockRestore();
+	});
+
+	describe('deleteOrderBoard', () => {
+		beforeEach(() => {
+			mockTrackedFind.mockReturnValue({ lean: () => Promise.resolve([]) });
+			mockTrackedDeleteMany.mockResolvedValue({});
+		});
+
+		it('removes lines, log thread, tracked messages and the board', async () => {
+			const board = { _id: 'b1', guild_id: 'g1', log_thread_id: 'th1' };
+			const client = { channels: { fetch: jest.fn() } };
+
+			await expect(deleteOrderBoard(board, null, client)).resolves.toBe(board);
+
+			expect(mockOrderLineDeleteMany).toHaveBeenCalledWith({ guild_id: 'g1', board_id: 'b1' });
+			expect(deleteOrderLogThread).toHaveBeenCalledWith(client, board);
+			expect(mockTrackedDeleteMany).toHaveBeenCalledWith({
+				server_id: 'g1',
+				message_type: { $in: ['order_board:b1'] },
+			});
+			expect(mockOrderBoardDeleteOne).toHaveBeenCalledWith({ _id: 'b1' });
+		});
+
+		it('takes the client from the channel when none is given', async () => {
+			const board = { _id: 'b1', guild_id: 'g1' };
+			const client = { channels: { fetch: jest.fn() } };
+
+			await deleteOrderBoard(board, { client });
+
+			expect(deleteOrderLogThread).toHaveBeenCalledWith(client, board);
+		});
+
+		it('skips the log thread without any client', async () => {
+			await deleteOrderBoard({ _id: 'b1', guild_id: 'g1' });
+
+			expect(deleteOrderLogThread).not.toHaveBeenCalled();
+			expect(mockOrderBoardDeleteOne).toHaveBeenCalledWith({ _id: 'b1' });
+		});
 	});
 
 	describe('refreshOrderBoard skip reasons', () => {
@@ -301,6 +344,23 @@ describe('orderBoardSync', () => {
 
 			await expect(refreshOrderBoard(client, board)).resolves.toBe(false);
 			expect(warn).toHaveBeenCalledWith(expect.stringContaining('channel c9 not fetchable (50001 Missing Access)'));
+		});
+
+		it('removes the board when Discord says the channel is gone (10003)', async () => {
+			const err = Object.assign(new Error('Unknown Channel'), { code: 10003 });
+			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockRejectedValue(err) } };
+
+			await expect(refreshOrderBoard(client, board)).resolves.toBe(false);
+			expect(mockOrderBoardDeleteOne).toHaveBeenCalledWith({ _id: 'b9' });
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('channel c9 was deleted'));
+		});
+
+		it('keeps the board on other fetch errors (e.g. 50001 Missing Access)', async () => {
+			const err = Object.assign(new Error('Missing Access'), { code: 50001 });
+			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockRejectedValue(err) } };
+
+			await refreshOrderBoard(client, board);
+			expect(mockOrderBoardDeleteOne).not.toHaveBeenCalled();
 		});
 
 		it('logs an error without code', async () => {
@@ -328,7 +388,7 @@ describe('orderBoardSync', () => {
 			mockFindById.mockResolvedValue(null);
 
 			await expect(refreshOrderBoard({}, board)).resolves.toBe(false);
-			expect(warn).toHaveBeenCalledWith(expect.stringContaining('board no longer in DB'));
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('board no longer in the database'));
 		});
 	});
 
@@ -408,7 +468,7 @@ describe('orderBoardSync', () => {
 		await jest.runAllTimersAsync();
 		await expect(promise).resolves.toBe(false);
 		expect(errSpy).toHaveBeenCalledWith(
-			expect.stringContaining('[OrderBoard] debounced refresh failed for serveur g1 (board b1):'),
+			expect.stringContaining('[OrderBoard] Debounced refresh failed for server g1 (board b1):'),
 			'db down',
 		);
 		jest.useRealTimers();
@@ -482,7 +542,7 @@ describe('orderBoardSync', () => {
 
 		expect(result).toEqual({ ok: 0, fail: 1, total: 1 });
 		expect(errSpy).toHaveBeenCalledWith(
-			expect.stringContaining('[OrderBoard] refresh failed for serveur g1 (board b1):'),
+			expect.stringContaining('[OrderBoard] Refresh failed for server g1 (board b1):'),
 			'boom',
 		);
 		errSpy.mockRestore();

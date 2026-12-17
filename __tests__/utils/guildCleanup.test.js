@@ -20,7 +20,30 @@ jest.mock('../../data/models.js', () => ({
 	},
 }));
 
-const { cleanupGuildData, purgeEmptyStatsRecords } = require('../../utils/guildCleanup.js');
+const { cleanupGuildData, cleanupDeletedChannelData, purgeEmptyStatsRecords } = require('../../utils/guildCleanup.js');
+
+describe('cleanupDeletedChannelData', () => {
+	beforeEach(() => {
+		jest.clearAllMocks();
+	});
+
+	it('deletes subscriptions and tracked messages of the channel and returns the counts', async () => {
+		mockDeleteMany
+			.mockResolvedValueOnce({ deletedCount: 2 })
+			.mockResolvedValueOnce({ deletedCount: 5 });
+
+		await expect(cleanupDeletedChannelData('g1', 'c1')).resolves.toEqual({ notifications: 2, trackedMessages: 5 });
+		expect(mockDeleteMany).toHaveBeenCalledWith({ guild_id: 'g1', channel_id: 'c1' });
+		expect(mockDeleteMany).toHaveBeenCalledWith({ server_id: 'g1', channel_id: 'c1' });
+	});
+
+	it('defaults to 0 when the driver gives no deletedCount', async () => {
+		mockDeleteMany.mockResolvedValue({});
+
+		await expect(cleanupDeletedChannelData('g1', 'c1')).resolves.toEqual({ notifications: 0, trackedMessages: 0 });
+		mockDeleteMany.mockResolvedValue({ deletedCount: 0 });
+	});
+});
 
 describe('cleanupGuildData', () => {
 	beforeEach(() => {

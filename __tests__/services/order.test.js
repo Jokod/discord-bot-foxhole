@@ -24,7 +24,7 @@ jest.mock('../../data/models.js', () => ({
 }));
 
 const mockBootstrap = jest.fn().mockResolvedValue({});
-const mockDeleteTracked = jest.fn().mockResolvedValue(undefined);
+const mockDeleteOrderBoard = jest.fn().mockResolvedValue(undefined);
 const mockAllocate = jest.fn().mockResolvedValue('7');
 const mockDeleteOrderLogThread = jest.fn().mockResolvedValue(undefined);
 
@@ -33,7 +33,7 @@ jest.mock('../../utils/orderBoardSync.js', () => ({
 	bootstrapOrderBoard: (...args) => mockBootstrap(...args),
 	refreshOrderBoard: jest.fn().mockResolvedValue(true),
 	refreshOrderBoardDebounced: jest.fn().mockResolvedValue(true),
-	deleteOrderTrackedMessages: (...args) => mockDeleteTracked(...args),
+	deleteOrderBoard: (...args) => mockDeleteOrderBoard(...args),
 }));
 
 jest.mock('../../utils/orderBoardLog.js', () => ({
@@ -46,6 +46,7 @@ const {
 	createBoard,
 	deleteBoard,
 	deleteBoardsByOperation,
+	deleteBoardsByChannel,
 	closeBoard,
 	reopenBoard,
 	setSelectedLine,
@@ -136,19 +137,20 @@ describe('services/order', () => {
 	});
 
 	describe('deleteBoard', () => {
-		it('supprime lignes, messages trackés, thread logs et board', async () => {
-			const board = { _id: 'b1', guild_id: 'g1', log_thread_id: 'th1' };
-			OrderLine.deleteMany.mockResolvedValue({});
-			OrderBoard.deleteOne.mockResolvedValue({});
+		it('delegates to deleteOrderBoard with channel and client', async () => {
+			const board = { _id: 'b1', guild_id: 'g1' };
 			const channel = { id: 'c1' };
 			const client = { channels: {} };
 
-			await deleteBoard(board, channel, client);
+			await expect(deleteBoard(board, channel, client)).resolves.toBeUndefined();
+			expect(mockDeleteOrderBoard).toHaveBeenCalledWith(board, channel, client);
+		});
 
-			expect(OrderLine.deleteMany).toHaveBeenCalledWith({ guild_id: 'g1', board_id: 'b1' });
-			expect(mockDeleteOrderLogThread).toHaveBeenCalledWith(client, board);
-			expect(mockDeleteTracked).toHaveBeenCalledWith('g1', 'b1', channel, client);
-			expect(OrderBoard.deleteOne).toHaveBeenCalledWith({ _id: 'b1' });
+		it('defaults channel and client to null', async () => {
+			const board = { _id: 'b1', guild_id: 'g1' };
+
+			await deleteBoard(board);
+			expect(mockDeleteOrderBoard).toHaveBeenCalledWith(board, null, null);
 		});
 	});
 
@@ -172,8 +174,34 @@ describe('services/order', () => {
 				operation_id: 'op1',
 			});
 			expect(deleted).toHaveLength(2);
-			expect(mockDeleteTracked).toHaveBeenCalledTimes(2);
-			expect(OrderBoard.deleteOne).toHaveBeenCalledTimes(2);
+			expect(mockDeleteOrderBoard).toHaveBeenCalledTimes(2);
+			expect(mockDeleteOrderBoard).toHaveBeenCalledWith(expect.objectContaining({ _id: 'b1' }), { id: 'c1' }, client);
+		});
+	});
+
+	describe('deleteBoardsByChannel', () => {
+		it('supprime les boards du salon sans fetch du salon', async () => {
+			OrderBoard.find.mockResolvedValue([
+				{ _id: 'b1', guild_id: 'g1', channel_id: 'c1' },
+				{ _id: 'b2', guild_id: 'g1', channel_id: 'c1' },
+			]);
+			OrderLine.deleteMany.mockResolvedValue({});
+			OrderBoard.deleteOne.mockResolvedValue({});
+			const client = { channels: { fetch: jest.fn() } };
+
+			const deleted = await deleteBoardsByChannel('g1', 'c1', client);
+
+			expect(OrderBoard.find).toHaveBeenCalledWith({ guild_id: 'g1', channel_id: 'c1' });
+			expect(deleted).toHaveLength(2);
+			expect(mockDeleteOrderBoard).toHaveBeenCalledTimes(2);
+			expect(mockDeleteOrderBoard).toHaveBeenCalledWith(expect.objectContaining({ _id: 'b1' }), null, client);
+			expect(client.channels.fetch).not.toHaveBeenCalled();
+		});
+
+		it('no-op si args manquants', async () => {
+			expect(await deleteBoardsByChannel(null, 'c1')).toEqual([]);
+			expect(await deleteBoardsByChannel('g1', null)).toEqual([]);
+			expect(OrderBoard.find).not.toHaveBeenCalled();
 		});
 	});
 
@@ -485,14 +513,6 @@ describe('services/order', () => {
 		}));
 	});
 
-	it('deleteBoard sans client ne supprime pas log thread', async () => {
-		const board = { _id: 'b1', guild_id: 'g1' };
-		OrderLine.deleteMany.mockResolvedValue({});
-		OrderBoard.deleteOne.mockResolvedValue({});
-		await deleteBoard(board);
-		expect(mockDeleteOrderLogThread).not.toHaveBeenCalled();
-	});
-
 	it('deleteBoardsByOperation sans channel_id sur board', async () => {
 		OrderBoard.find.mockResolvedValue([{ _id: 'b1', guild_id: 'g1', operation_id: 'op1' }]);
 		OrderLine.deleteMany.mockResolvedValue({});
@@ -647,7 +667,7 @@ describe('services/order', () => {
 		const deleted = await deleteBoardsByOperation('g1', 'op1', client);
 
 		expect(deleted).toHaveLength(1);
-		expect(mockDeleteTracked).toHaveBeenCalled();
+		expect(mockDeleteOrderBoard).toHaveBeenCalledWith(expect.objectContaining({ _id: 'b1' }), null, client);
 	});
 
 	it('consumeDraft retourne null si clé absente dans Map', async () => {
