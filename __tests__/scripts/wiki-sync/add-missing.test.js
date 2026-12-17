@@ -43,6 +43,7 @@ jest.mock('../../../scripts/lib/wiki-sync/materials-store', () => ({
 }));
 
 const path = require('path');
+const { WIKI_EXTRA_SCAN_TITLES } = require('../../../scripts/lib/wiki-sync/config');
 const { sleep } = require('../../../scripts/lib/wiki-sync/wiki-helpers');
 const {
 	extractFirstInfoboxFaction,
@@ -115,6 +116,23 @@ describe('wiki-sync / add-missing', () => {
 
 		stderr.mockRestore();
 		stdout.mockRestore();
+	});
+
+	it('ajoute les titres extra du scan aux candidats', async () => {
+		WIKI_EXTRA_SCAN_TITLES.push('Extra Page');
+		const stderr = jest.spyOn(process.stderr, 'write').mockImplementation(() => true);
+		const stdout = jest.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+		try {
+			await runAddMissing(true, materialsRoot, [{ filePath: fp, materials: [] }]);
+			const fetched = fetchWikitextForTitles.mock.calls.flatMap(([batch]) => batch);
+			expect(fetched).toContain('Extra Page');
+		}
+		finally {
+			WIKI_EXTRA_SCAN_TITLES.length = 0;
+			stderr.mockRestore();
+			stdout.mockRestore();
+		}
 	});
 
 	it('écrit les fichiers hors dry-run et recharge', async () => {

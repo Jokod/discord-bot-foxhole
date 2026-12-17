@@ -73,6 +73,13 @@ describe('wiki-sync / wiki-route', () => {
 		});
 	});
 
+	it('Structure sans construction_type ni type → null', () => {
+		expect(routeWikiInfoboxToMaterialFile({
+			kind: 'Structure',
+			fields: { name: 'Mystery' },
+		})).toBeNull();
+	});
+
 	it('Structure non-Storage → null', () => {
 		expect(routeWikiInfoboxToMaterialFile({
 			kind: 'Structure',

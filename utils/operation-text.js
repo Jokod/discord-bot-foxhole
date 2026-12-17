@@ -48,6 +48,7 @@ function isValidOperationDescription(value) {
 	}
 
 	// Défense en profondeur contre les pings globaux même si @ était ajouté plus tard.
+	/* istanbul ignore next -- inatteignable tant que OPERATION_DESCRIPTION_REGEX exclut @ */
 	if (/@(everyone|here)/i.test(value)) {
 		return false;
 	}

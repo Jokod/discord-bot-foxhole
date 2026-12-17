@@ -71,6 +71,9 @@ describe('dashboard server', () => {
 		process.env.MONGODB_NAME = 'fox-test';
 		process.env.DASHBOARD_PORT = '3999';
 		process.env.DASHBOARD_HOST = '127.0.0.1';
+		// .dashboard/node_modules/dotenv (when installed) is a different module than the mocked root one:
+		// point it at a missing file so a local .env / .env.prod never refills the env under test.
+		process.env.DASHBOARD_ENV_FILE = '/nonexistent/foxbot-test.env';
 		mockListen.mockImplementation((port, host, cb) => {
 			if (typeof cb === 'function') cb();
 		});
@@ -81,6 +84,7 @@ describe('dashboard server', () => {
 	});
 
 	afterAll(() => {
+		delete process.env.DASHBOARD_ENV_FILE;
 		process.env.MONGODB_URL = prevUrl;
 		process.env.MONGODB_NAME = prevName;
 		process.env.DASHBOARD_PORT = prevPort;

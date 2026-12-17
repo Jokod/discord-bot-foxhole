@@ -65,6 +65,22 @@ describe('guildCreate event', () => {
 		);
 	});
 
+	it('log l\'id du serveur si leave échoue et name absent', async () => {
+		getBlockedGuildIds.mockResolvedValue(new Set(['g-blocked']));
+		cleanupGuildData.mockResolvedValue(undefined);
+		const guild = {
+			id: 'g-blocked',
+			leave: jest.fn().mockRejectedValue(new Error('no permission')),
+		};
+
+		await guildCreate.execute(guild);
+
+		expect(console.error).toHaveBeenCalledWith(
+			expect.stringContaining('serveur g-blocked (g-blocked)'),
+			'no permission',
+		);
+	});
+
 	it('cleanup blacklisté utilise guild.id si name absent', async () => {
 		getBlockedGuildIds.mockResolvedValue(new Set(['g-blocked']));
 		cleanupGuildData.mockResolvedValue(undefined);

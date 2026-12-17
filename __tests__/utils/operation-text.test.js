@@ -9,6 +9,11 @@ describe('isValidOperationTitle', () => {
 		expect(isValidOperationTitle('OP#1')).toBe(true);
 	});
 
+	it('refuse les pings globaux même si @ est autorisé', () => {
+		expect(isValidOperationTitle('@everyone')).toBe(false);
+		expect(isValidOperationTitle('@here')).toBe(false);
+	});
+
 	it('refuse caractères interdits ou longueur invalide', () => {
 		expect(isValidOperationTitle('BAD$$$')).toBe(false);
 		expect(isValidOperationTitle('titrelongxx')).toBe(false);
