@@ -40,7 +40,7 @@ No Mongo migration script. Backup, deploy, **restart**.
 - **Public API (opt-in):** JWT API with `DASHBOARD_API*` flags, see [API.md](API.md). Disabled unless `DASHBOARD_API=1`.
 - **New optional env vars:** `DASHBOARD_SUMMARY_TTL_MS`, `DASHBOARD_DEV_ORIGINS` (frontend dev only), plus the `DASHBOARD_API_*` flags. Behind a reverse proxy keep `DASHBOARD_TRUST_PROXY=1` and `DASHBOARD_PUBLIC_ORIGIN`.
 
-**Smoke after upgrade:** open an `/order` board and an `/stockpile` list (they render and update), add a line, check the logs for `[OrderBoard] syncAllOrderBoards done` (a following `Why N failed` line explains any failure, usually missing channel access).
+**Smoke after upgrade:** open an `/order` board and an `/stockpile` list (they render and update), add a line, check the logs for `[OrderBoard] syncAllOrderBoards done` (a following `Why N failed` line explains any failure, usually missing channel access; boards whose channel was deleted are removed and counted as `removed=N`, not as failures).
 
 ---
 

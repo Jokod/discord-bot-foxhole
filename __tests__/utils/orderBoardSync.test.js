@@ -441,6 +441,19 @@ describe('orderBoardSync', () => {
 			expect(warn).toHaveBeenCalledWith('[OrderBoard] Board removed for guild g1 (board b9): channel c9 was deleted');
 		});
 
+		it('counts removed boards apart from failures and keeps them out of the summary', async () => {
+			const err = Object.assign(new Error('Unknown Channel'), { code: 10003 });
+			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockRejectedValue(err) } };
+			mockOrderBoardFind.mockReturnValue({ lean: () => Promise.resolve([board]) });
+			const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+
+			const result = await syncAllOrderBoards(client);
+
+			expect(result).toEqual({ ok: 0, fail: 0, accessDenied: 0, removed: 1, total: 1 });
+			expect(log).toHaveBeenCalledWith('[OrderBoard] syncAllOrderBoards done: ok=0 fail=0 removed=1 total=1');
+			expect(warn).not.toHaveBeenCalledWith(expect.stringContaining('Why'));
+		});
+
 		it('shows the Discord detail in the sync summary', async () => {
 			const err = Object.assign(new Error('Missing Access'), { code: 50001 });
 			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockRejectedValue(err) } };
@@ -557,7 +570,7 @@ describe('orderBoardSync', () => {
 
 		const result = await syncAllOrderBoards(client);
 
-		expect(result).toEqual({ ok: 1, fail: 1, accessDenied: 0, total: 2 });
+		expect(result).toEqual({ ok: 1, fail: 1, accessDenied: 0, removed: 0, total: 2 });
 		expect(logSpy).toHaveBeenCalledWith('[OrderBoard] syncAllOrderBoards done: ok=1 fail=1 total=2');
 		expect(warnSpy).toHaveBeenCalledWith(
 			'[OrderBoard] Why 1 failed: 1× board no longer exists in the database [g2/board b2]',
@@ -689,7 +702,7 @@ describe('orderBoardSync', () => {
 
 		const result = await syncAllOrderBoards(client);
 
-		expect(result).toEqual({ ok: 0, fail: 1, accessDenied: 0, total: 1 });
+		expect(result).toEqual({ ok: 0, fail: 1, accessDenied: 0, removed: 0, total: 1 });
 		expect(errSpy).toHaveBeenCalledWith(
 			expect.stringContaining('[OrderBoard] refresh failed for guild g1 (board b1):'),
 			'boom',
@@ -709,7 +722,7 @@ describe('orderBoardSync', () => {
 
 		const result = await syncAllOrderBoards(client);
 
-		expect(result).toEqual({ ok: 0, fail: 1, accessDenied: 1, total: 1 });
+		expect(result).toEqual({ ok: 0, fail: 1, accessDenied: 1, removed: 0, total: 1 });
 		expect(warnSpy).toHaveBeenCalledWith(
 			expect.stringContaining('[OrderBoard] refresh failed'),
 			'Missing Access',

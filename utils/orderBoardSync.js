@@ -106,6 +106,12 @@ async function bootstrapOrderBoard(channel, client, board) {
 }
 
 /**
+ * Returned (not a failure) when the channel no longer exists and the board was removed: the sync
+ * counts it as `removed`, not as a failure, and it is absent from {@link REFRESH_FAIL_REASON_KEYS}.
+ */
+const REFRESH_BOARD_REMOVED = 'channel_deleted';
+
+/**
  * Why a refresh did not happen (returned, not thrown), mapped to its operator-message key.
  * Thrown errors are classified by {@link classifyRefreshError}.
  */
@@ -113,7 +119,6 @@ const REFRESH_FAIL_REASON_KEYS = Object.freeze({
 	invalid_board: 'LOG_ORDER_REASON_INVALID_BOARD',
 	board_not_found: 'LOG_ORDER_REASON_BOARD_GONE',
 	channel_unavailable: 'LOG_ORDER_REASON_CHANNEL_UNAVAILABLE',
-	channel_deleted: 'LOG_ORDER_REASON_CHANNEL_DELETED',
 	access_denied: 'LOG_ORDER_REASON_ACCESS_DENIED',
 	display_limit: 'LOG_ORDER_REASON_DISPLAY_LIMIT',
 	error: 'LOG_ORDER_REASON_ERROR',
@@ -134,7 +139,7 @@ function classifyRefreshError(err) {
  * @param {import('discord.js').Client} client
  * @param {object} board
  * @param {import('discord.js').TextChannel} [channel]
- * @returns {Promise<{ ok: true } | { ok: false, reason: keyof typeof REFRESH_FAIL_REASON_KEYS, detail?: string }>}
+ * @returns {Promise<{ ok: true } | { ok: false, reason: keyof typeof REFRESH_FAIL_REASON_KEYS | typeof REFRESH_BOARD_REMOVED, detail?: string }>}
  */
 async function refreshOrderBoardDetailed(client, board, channel) {
 	if (!board?._id || !board?.guild_id) return { ok: false, reason: 'invalid_board' };
@@ -158,7 +163,7 @@ async function refreshOrderBoardDetailed(client, board, channel) {
 			board: fresh._id,
 			channel: fresh.channel_id,
 		}));
-		return { ok: false, reason: 'channel_deleted' };
+		return { ok: false, reason: REFRESH_BOARD_REMOVED };
 	}
 	if (!textChannel?.isTextBased?.()) {
 		return {
@@ -343,6 +348,7 @@ async function syncAllOrderBoards(client) {
 	let ok = 0;
 	let fail = 0;
 	let accessDenied = 0;
+	let removed = 0;
 	/** @type {Array<{ reason: keyof typeof REFRESH_FAIL_REASON_KEYS, board: object, detail?: string }>} */
 	const failures = [];
 	for (const board of boards) {
@@ -350,6 +356,9 @@ async function syncAllOrderBoards(client) {
 			const result = await refreshOrderBoardDetailed(client, board);
 			if (result.ok) {
 				ok += 1;
+			}
+			else if (result.reason === REFRESH_BOARD_REMOVED) {
+				removed += 1;
 			}
 			else {
 				fail += 1;
@@ -371,13 +380,13 @@ async function syncAllOrderBoards(client) {
 			}
 		}
 	}
-	console.log(accessDenied > 0
-		? adminT('LOG_ORDER_SYNC_DONE_ACCESS_DENIED', { ok, fail, accessDenied, total: boards.length })
-		: adminT('LOG_ORDER_SYNC_DONE', { ok, fail, total: boards.length }));
+	const extras = (accessDenied > 0 ? adminT('LOG_ORDER_SYNC_NOTE_ACCESS_DENIED', { count: accessDenied }) : '')
+		+ (removed > 0 ? adminT('LOG_ORDER_SYNC_NOTE_REMOVED', { count: removed }) : '');
+	console.log(adminT('LOG_ORDER_SYNC_DONE', { ok, fail, extras, total: boards.length }));
 	if (failures.length) {
 		console.warn(adminT('LOG_ORDER_FAIL_SUMMARY', { count: fail, reasons: explainRefreshFailures(failures, client) }));
 	}
-	return { ok, fail, accessDenied, total: boards.length };
+	return { ok, fail, accessDenied, removed, total: boards.length };
 }
 
 module.exports = {
