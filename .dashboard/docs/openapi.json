@@ -93,7 +93,6 @@
 					"camp": { "type": ["string", "null"] },
 					"logs": { "type": "boolean" },
 					"activity": { "type": ["string", "null"] },
-					"blocked": { "type": "boolean" },
 					"cmds_per_member": { "type": "number" }
 				}
 			},

@@ -79,6 +79,35 @@ describe('dashboard http helpers', () => {
 		expect(res.body).toContain('<html>ok</html>');
 	});
 
+	it('sendAsset caches content-hashed assets as immutable, others no-store', () => {
+		fs.writeFileSync(path.join(assetsDir, 'index-PCD9qeA6.js'), 'x');
+		const hashed = mockRes();
+		helpers.sendAsset(hashed, '/assets/index-PCD9qeA6.js');
+		expect(hashed.headers['Cache-Control']).toContain('immutable');
+		const plain = mockRes();
+		helpers.sendAsset(plain, '/assets/app.js');
+		expect(plain.headers['Cache-Control']).toBe('no-store');
+	});
+
+	it('sendHtml reloads index when the file changes', () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-idx-'));
+		const idx = path.join(dir, 'index.html');
+		fs.writeFileSync(idx, 'v1');
+		const h = createHttpHelpers({ indexPath: idx, assetsDir });
+		const a = mockRes();
+		h.sendHtml(a);
+		expect(a.body).toBe('v1');
+		const again = mockRes();
+		h.sendHtml(again);
+		expect(again.body).toBe('v1');
+		fs.writeFileSync(idx, 'v2-longer');
+		fs.utimesSync(idx, new Date(), new Date(Date.now() + 5000));
+		const b = mockRes();
+		h.sendHtml(b);
+		expect(b.body).toBe('v2-longer');
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
 	it('sendAsset serves files and rejects traversal', () => {
 		const ok = mockRes();
 		helpers.sendAsset(ok, '/assets/app.js');

@@ -51,7 +51,7 @@ const {
 });
 
 const loadSummary = createLoadSummary(ENV_PATH);
-const handlePublicData = createPublicDataLoader(ENV_PATH);
+const handlePublicData = createPublicDataLoader(loadSummary);
 const authPayload = createAuthPayload({ auth, envPath: ENV_PATH, wikiSyncStore });
 const loadMaterials = async () => listCatalog();
 
@@ -100,10 +100,10 @@ async function main() {
 		catch (err) {
 			console.error(err);
 			const status = Number(err.status) || 500;
-			const expose = Boolean(err.code) || (status >= 400 && status < 500);
+			const expose = typeof err.code === 'string' || (status >= 400 && status < 500);
 			const body = {
 				error: expose ? (err.message || 'Error') : 'Internal error',
-				code: err.code || undefined,
+				code: typeof err.code === 'string' ? err.code : undefined,
 				params: err.params || undefined,
 			};
 			if (err.retry_after_ms != null) body.retry_after_ms = err.retry_after_ms;

@@ -72,10 +72,8 @@ function createAuthPayload({ auth, envPath, env = process.env, wikiSyncStore }) 
 function parseQuery(rawUrl) {
 	const q = rawUrl.includes('?') ? rawUrl.slice(rawUrl.indexOf('?') + 1) : '';
 	const out = {};
-	for (const part of q.split('&')) {
-		if (!part) continue;
-		const [k, v] = part.split('=');
-		if (k) out[decodeURIComponent(k)] = decodeURIComponent(v || '');
+	for (const [k, v] of new URLSearchParams(q)) {
+		if (k) out[k] = v;
 	}
 	return out;
 }
@@ -214,6 +212,10 @@ function createRequestHandler(deps) {
 			return sendPublicJson(sendJson, res, 200, await handlePublicGuilds(req, env));
 		}
 
+		const session = auth.requireSession(req);
+		if (!session) return sendUnauthorized(res);
+
+		// API reference is for signed-in admins only (see docs/API.md).
 		if (urlPath === '/api/openapi.json' && method === 'GET') {
 			if (!isOpenApiRouteEnabled(env)) {
 				res.writeHead(404, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });
@@ -246,9 +248,6 @@ function createRequestHandler(deps) {
 			return;
 		}
 
-		const session = auth.requireSession(req);
-		if (!session) return sendUnauthorized(res);
-
 		if (urlPath === '/api/profile' && method === 'POST') {
 			auth.assertSameOrigin(req);
 			const body = await readJsonBody(req);
@@ -275,10 +274,10 @@ function createRequestHandler(deps) {
 		}
 
 		if (urlPath === '/api/summary' && method === 'GET') {
-			const summary = await loadSummary();
+			const summary = await loadSummary({ force: parseQuery(rawUrl).force === '1' });
 			const payload = await authPayload(session);
-			summary.session = payload.session;
-			return sendJson(res, 200, summary);
+			// Copy: `summary` is the shared cached object (also read by the public API).
+			return sendJson(res, 200, { ...summary, session: payload.session });
 		}
 		if (urlPath === '/api/contacts' && method === 'GET') {
 			const force = rawUrl.includes('force=1');
@@ -382,7 +381,10 @@ function createRequestHandler(deps) {
 		if (guildActionRoutes[urlPath] && method === 'POST') {
 			auth.assertSameOrigin(req);
 			const body = await readJsonBody(req, 64 * 1024);
-			return sendJson(res, 200, await guildActionRoutes[urlPath](body));
+			const result = await guildActionRoutes[urlPath](body);
+			// Leave / blacklist change what the dashboard shows: drop the cached summary.
+			loadSummary.invalidate?.();
+			return sendJson(res, 200, result);
 		}
 
 		res.writeHead(404, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });

@@ -177,12 +177,23 @@ describe('dashboard auth', () => {
 		})).not.toThrow();
 	});
 
-	it('assertSameOrigin accepts loopback Origin from loopback proxy (Vite dev)', () => {
+	it('assertSameOrigin accepts loopback Origin from loopback proxy only with DASHBOARD_DEV_ORIGINS=1 (Vite dev)', () => {
 		delete process.env.DASHBOARD_PUBLIC_ORIGIN;
-		expect(() => assertSameOrigin({
+		const req = {
 			headers: { host: '127.0.0.1:3847', origin: 'http://localhost:5173' },
 			socket: { remoteAddress: '127.0.0.1' },
-		})).not.toThrow();
+		};
+		expect(() => assertSameOrigin(req)).toThrow(/Origin rejected/);
+		process.env.DASHBOARD_DEV_ORIGINS = '1';
+		try {
+			expect(() => assertSameOrigin(req)).not.toThrow();
+			process.env.NODE_ENV = 'production';
+			expect(() => assertSameOrigin(req)).toThrow(/Origin rejected/);
+		}
+		finally {
+			delete process.env.DASHBOARD_DEV_ORIGINS;
+			process.env.NODE_ENV = 'test';
+		}
 	});
 
 	it('assertSameOrigin rejects foreign Origin from loopback client', () => {
@@ -238,7 +249,12 @@ describe('dashboard auth', () => {
 
 		process.env.DASHBOARD_TRUST_PROXY = '1';
 		expect(clientIp({
-			headers: { 'x-forwarded-for': '1.2.3.4, 10.0.0.1' },
+			headers: { 'x-forwarded-for': '1.2.3.4' },
+			socket: { remoteAddress: '10.0.0.9' },
+		})).toBe('1.2.3.4');
+		// Client-supplied leftmost entries must not be trusted: take what our proxy appended.
+		expect(clientIp({
+			headers: { 'x-forwarded-for': '6.6.6.6, 1.2.3.4' },
 			socket: { remoteAddress: '10.0.0.9' },
 		})).toBe('1.2.3.4');
 	});

@@ -26,6 +26,9 @@ const {
 	buildV2Payload,
 	joinBlocks,
 	chunkMarkdown,
+	measureV2,
+	V2LimitError,
+	V2_TOTAL_TEXT_LIMIT,
 } = require('../../utils/componentsV2.js');
 
 const MESSAGE_TYPE_BOARD = 'order_board';
@@ -33,6 +36,11 @@ const BOARD_FULL_COLOR = 0xE74C3C;
 const PROGRESS_BAR_WIDTH = 10;
 /** Matches OrderLine.name maxlength. */
 const ORDER_LINE_NAME_MAX = 100;
+/**
+ * Text room kept free for one more line (typical catalog name + priority + stock).
+ * The exact check still happens when the board is rendered (assertV2Payload).
+ */
+const ORDER_NEW_LINE_RESERVE_CHARS = 200;
 
 function isLineDone(line) {
 	const current = Number(line.current) || 0;
@@ -283,18 +291,34 @@ function buildOrderTextParts(board, lines, translations, operationTitle = null) 
 }
 
 /**
- * Structural capacity only (select menus): count vs MAX_ORDER_LINES.
- * @returns {{ count: number, max: number, full: boolean }}
+ * Capacity before adding a line: structural (select menus) and, when `translations`
+ * is given, Discord's 4000-char text budget for one V2 message. Content is never
+ * truncated, so a board whose rendered text no longer leaves room is "full".
+ * @returns {{ count: number, max: number, full: boolean, textFull: boolean, textLength: number|null }}
  */
-function getOrderAddCapacity(board, lines) {
-	void board;
+function getOrderAddCapacity(board, lines, translations = null) {
 	const list = lines || [];
 	const count = list.length;
-	const full = isOrderBoardFull(count);
+	const structuralFull = isOrderBoardFull(count);
+	let textFull = false;
+	let textLength = null;
+	if (translations && !structuralFull) {
+		try {
+			textLength = measureV2(buildOrderMessagePayload(board, list, translations).components).textLength;
+			textFull = textLength + ORDER_NEW_LINE_RESERVE_CHARS > V2_TOTAL_TEXT_LIMIT;
+		}
+		catch (err) {
+			// Already beyond a Discord limit (legacy data / race): certainly no room for more.
+			if (!(err instanceof V2LimitError)) throw err;
+			textFull = true;
+		}
+	}
 	return {
 		count,
 		max: MAX_ORDER_LINES,
-		full,
+		full: structuralFull || textFull,
+		textFull,
+		textLength,
 	};
 }
 
@@ -510,6 +534,7 @@ module.exports = {
 	buildLinesBody,
 	buildSelectionContext,
 	buildOrderTextParts,
+	ORDER_NEW_LINE_RESERVE_CHARS,
 	getOrderAddCapacity,
 	buildOrderDisplay,
 	buildOrderMessagePayload,

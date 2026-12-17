@@ -64,10 +64,15 @@ function isLoopbackHost(host) {
 	return hostname != null && isLoopbackAddress(hostname);
 }
 
+function devOriginsAllowed(env = process.env) {
+	return env.DASHBOARD_DEV_ORIGINS === '1' && env.NODE_ENV !== 'production';
+}
+
 function clientIp(req) {
 	if (trustProxy()) {
 		const xf = req.headers['x-forwarded-for'];
-		if (typeof xf === 'string' && xf.trim()) return xf.split(',')[0].trim();
+		// Rightmost entry = appended by our own proxy; the leftmost one is client-controlled (spoofable).
+		if (typeof xf === 'string' && xf.trim()) return xf.split(',').pop().trim();
 	}
 	return req.socket?.remoteAddress || 'unknown';
 }
@@ -398,7 +403,8 @@ function assertSameOrigin(req) {
 	if (host) allowed.add(host);
 
 	// Vite dev (:5173) proxies to the API; Host is the backend while Origin is the dev server.
-	if (isLoopbackAddress(req.socket?.remoteAddress) && isLoopbackHost(originHost)) return;
+	// Opt-in only: behind a same-host reverse proxy every request looks loopback.
+	if (devOriginsAllowed() && isLoopbackAddress(req.socket?.remoteAddress) && isLoopbackHost(originHost)) return;
 
 	if (!allowed.size || !allowed.has(originHost)) {
 		const err = new Error('Origin rejected');
@@ -437,5 +443,6 @@ module.exports = {
 	trustProxy,
 	isLoopbackAddress,
 	isLoopbackHost,
+	devOriginsAllowed,
 	resetLoginAttemptsForTests,
 };

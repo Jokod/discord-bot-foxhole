@@ -31,8 +31,8 @@ function getDiscordErrorCode(err) {
  */
 function isMissingAccessError(err) {
 	const code = getDiscordErrorCode(err);
-	if (code != null && CHANNEL_ACCESS_ERROR_CODES.has(code)) return true;
-	// Some wrappers only surface the Discord message string.
+	if (code != null) return CHANNEL_ACCESS_ERROR_CODES.has(code);
+	// Only when no numeric code is available: some wrappers only surface the Discord message string.
 	const msg = err && typeof err === 'object' && typeof err.message === 'string'
 		? err.message
 		: '';

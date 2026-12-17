@@ -19,6 +19,11 @@ const {
 	sendV2,
 	editOrRepostV2,
 	V2_TEXT_LIMIT,
+	V2_TOTAL_TEXT_LIMIT,
+	V2_MAX_COMPONENTS,
+	V2LimitError,
+	measureV2,
+	assertV2Limits,
 	isDisplayUpdateFailedError,
 } = require('../../utils/componentsV2.js');
 
@@ -148,15 +153,15 @@ describe('componentsV2', () => {
 	});
 
 	it('buildV2Payload keeps multi-child text without cross-truncation', () => {
-		const a = 'a'.repeat(2500);
-		const b = 'b'.repeat(2500);
+		const a = 'a'.repeat(2000);
+		const b = 'b'.repeat(2000);
 		const payload = buildV2Payload({
 			children: [a, separator(), b],
 			accentColor: 1,
 		});
 		const containerJson = payload.components[0].toJSON();
 		const texts = containerJson.components.filter((c) => c.type === 10).map((c) => c.content);
-		expect(texts.join('').length).toBe(5000);
+		expect(texts.join('').length).toBe(4000);
 	});
 
 	it('chunkMarkdown splits long text on newlines', () => {
@@ -216,11 +221,11 @@ describe('componentsV2', () => {
 		expect(Number(buildV2Payload({ children: ['plain'] }).flags) & MessageFlags.Ephemeral)
 			.toBeFalsy();
 
+		// Oversized text is split into displays but never truncated; Discord's message-wide cap then rejects it.
 		const oversized = 'a'.repeat(V2_TEXT_LIMIT + 100);
-		const payload = v2Text(oversized);
-		expect(payload.components.length).toBeGreaterThan(1);
-		expect(payload.components.every((c) => c.toJSON().content.length <= V2_TEXT_LIMIT)).toBe(true);
-		expect(v2Text(oversized, { accentColor: 1 }).components[0].toJSON().components.length).toBeGreaterThan(1);
+		expect(textDisplays(oversized).map((d) => d.toJSON().content).join('')).toBe(oversized);
+		expect(() => v2Text(oversized)).toThrow(V2LimitError);
+		expect(() => v2Text(oversized, { accentColor: 1 })).toThrow(V2LimitError);
 	});
 
 	it('covers textDisplay/container/v2Text edge branches', () => {
@@ -333,5 +338,67 @@ describe('componentsV2', () => {
 
 		expect(interaction.reply).toHaveBeenCalledWith(expect.objectContaining({ components: expect.any(Array) }));
 		expect(channel.send).toHaveBeenCalledWith(expect.objectContaining({ components: expect.any(Array) }));
+	});
+
+	describe('Discord limits (never truncated)', () => {
+		const { ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+		const buttonRow = (n) => new ActionRowBuilder().addComponents(
+			...Array.from({ length: n }, (_, i) => new ButtonBuilder().setCustomId(`b${i}`).setLabel('x').setStyle(ButtonStyle.Primary)),
+		);
+
+		it('measureV2 counts text and nested components (container, section, rows)', () => {
+			const p = buildV2Payload({
+				accentColor: 0x123456,
+				children: ['abc', section({ text: 'defg', button: new ButtonBuilder().setCustomId('s').setLabel('s').setStyle(ButtonStyle.Primary) })],
+				actionRows: [buttonRow(2)],
+			});
+			// container + text + section + section text + accessory + row + 2 buttons = 8
+			expect(measureV2(p.components)).toEqual({ textLength: 7, componentCount: 8 });
+			expect(measureV2(null)).toEqual({ textLength: 0, componentCount: 0 });
+			expect(measureV2([{ type: 10, content: 'raw' }])).toEqual({ textLength: 3, componentCount: 1 });
+		});
+
+		it('keeps payloads at the limit untouched', () => {
+			const p = buildV2Payload({ children: ['a'.repeat(2000), 'b'.repeat(2000)] });
+			expect(() => assertV2Payload(p)).not.toThrow();
+			expect(measureV2(assertV2Payload(p).components).textLength).toBe(V2_TOTAL_TEXT_LIMIT);
+		});
+
+		it('throws instead of truncating when total text exceeds the limit (at build and at send)', () => {
+			expect(() => buildV2Payload({ accentColor: 1, children: ['a'.repeat(3000), 'b'.repeat(1001)] }))
+				.toThrow(V2LimitError);
+			expect(() => v2Text('a'.repeat(4001))).toThrow(V2LimitError);
+
+			const raw = { components: [{ type: 10, content: 'a'.repeat(3000) }, { type: 10, content: 'b'.repeat(1001) }] };
+			expect(() => assertV2Payload(raw)).toThrow(V2LimitError);
+			try {
+				assertV2Payload(raw);
+			}
+			catch (err) {
+				expect(err).toMatchObject({ code: 'V2_LIMIT_EXCEEDED', status: 400, kind: 'text', actual: 4001, max: V2_TOTAL_TEXT_LIMIT });
+				expect(isDisplayUpdateFailedError(err)).toBe(true);
+			}
+		});
+
+		it('accepts a payload without components', () => {
+			expect(assertV2Payload({ flags: 1 })).toEqual({ flags: 1 });
+		});
+
+		it('throws when a single text exceeds the limit', () => {
+			expect(() => textDisplay('x'.repeat(V2_TEXT_LIMIT + 1))).toThrow(V2LimitError);
+		});
+
+		it('throws when nested components exceed the limit', () => {
+			// 5 rows + 25 buttons = 30 components
+			const rows = Array.from({ length: 5 }, () => buttonRow(5));
+			expect(() => buildV2Payload({ children: ['t'], actionRows: rows })).not.toThrow();
+			const build = () => buildV2Payload({
+				children: Array.from({ length: 11 }, (_, i) => `t${i}`),
+				actionRows: rows,
+			});
+			expect(build).toThrow(/components/);
+			expect(build).toThrow(V2LimitError);
+			expect(V2_MAX_COMPONENTS).toBe(40);
+		});
 	});
 });

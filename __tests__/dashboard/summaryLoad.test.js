@@ -172,6 +172,76 @@ describe('createLoadSummary', () => {
 		expect(getBlockedGuildDetails).toHaveBeenCalled();
 	});
 
+	function allowRepeatedAggregates() {
+		mongoose.connection.db.collection('stats').aggregate.mockImplementation(() => makeCursor([]));
+	}
+
+	it('caches within TTL, dedupes concurrent calls, force and invalidate bypass', async () => {
+		allowRepeatedAggregates();
+		let t = 1_000_000;
+		const loadSummary = createLoadSummary('/repo/.env', { now: () => t });
+		const calls = () => mongoose.connection.db.collection.mock.calls.filter(([n]) => n === 'servers').length;
+
+		const [a, b] = await Promise.all([loadSummary(), loadSummary()]);
+		expect(a).toBe(b);
+		expect(calls()).toBe(1);
+
+		t += 5_000;
+		expect(await loadSummary()).toBe(a);
+		expect(calls()).toBe(1);
+
+		await loadSummary({ force: true });
+		expect(calls()).toBe(2);
+
+		loadSummary.invalidate();
+		await loadSummary();
+		expect(calls()).toBe(3);
+
+		t += 11_000;
+		await loadSummary();
+		expect(calls()).toBe(4);
+	});
+
+	it.each([
+		[undefined, 10_000],
+		['', 10_000],
+		['abc', 10_000],
+		['-5', 10_000],
+		['0', 0],
+		['2500', 2500],
+	])('DASHBOARD_SUMMARY_TTL_MS=%s → ttl %s', async (raw, ttl) => {
+		allowRepeatedAggregates();
+		const prev = process.env.DASHBOARD_SUMMARY_TTL_MS;
+		if (raw === undefined) delete process.env.DASHBOARD_SUMMARY_TTL_MS;
+		else process.env.DASHBOARD_SUMMARY_TTL_MS = raw;
+		try {
+			let t = 1_000_000;
+			const loadSummary = createLoadSummary('/repo/.env', { now: () => t });
+			const first = await loadSummary();
+			t += Math.max(ttl - 1, 0);
+			const hit = (await loadSummary()) === first;
+			expect(hit).toBe(ttl > 0);
+			t += 2;
+			expect((await loadSummary()) === first).toBe(false);
+		}
+		finally {
+			if (prev === undefined) delete process.env.DASHBOARD_SUMMARY_TTL_MS;
+			else process.env.DASHBOARD_SUMMARY_TTL_MS = prev;
+		}
+	});
+
+	it('does not cache a result computed before invalidate()', async () => {
+		allowRepeatedAggregates();
+		const t = 1_000_000;
+		const loadSummary = createLoadSummary('/repo/.env', { now: () => t });
+		const calls = () => mongoose.connection.db.collection.mock.calls.filter(([n]) => n === 'servers').length;
+		const first = loadSummary();
+		loadSummary.invalidate();
+		await first;
+		await loadSummary();
+		expect(calls()).toBe(2);
+	});
+
 	it('ignore invalid command last_used timestamps', async () => {
 		mongoose.connection.db.collection.mockImplementation((name) => {
 			if (name !== 'stats') {

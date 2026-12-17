@@ -2,7 +2,7 @@
   <div
     v-if="ui.apiTokenModalOpen"
     class="modal-backdrop"
-    @click.self="ui.apiTokenModalOpen = false"
+    @click.self="cancel"
   >
     <div
       class="modal-card"
@@ -14,13 +14,15 @@
         v-model="password"
         type="password"
       ></label>
-      <label class="field"><span>{{ t('profile.apiTokens.expiresDays') }}</span><input
-        v-model.number="expires"
-        type="number"
-        min="1"
-        max="365"
-        :placeholder="t('profile.apiTokens.expiresPh')"
-      ></label>
+      <label class="field"><span>{{ t('profile.apiTokens.expiresDays') }}</span>
+        <select v-model.number="expires">
+          <option
+            v-for="days in EXPIRY_DAYS"
+            :key="days"
+            :value="days"
+          >{{ days }}</option>
+        </select>
+      </label>
       <fieldset class="scope-fieldset">
         <legend>{{ t('profile.apiTokens.colScopes') }}</legend>
         <div class="scope-options">
@@ -56,7 +58,7 @@
       <div class="modal-actions">
         <button
           type="button"
-          @click="ui.apiTokenModalOpen = false"
+          @click="cancel"
         >
           {{ t('guilds.modalCancel') }}
         </button><button
@@ -111,6 +113,8 @@ import { useUiStore } from '@/stores/ui';
 const { t } = useI18n();
 const auth = useAuthStore();
 const ui = useUiStore();
+// Must match ALLOWED_EXPIRY_DAYS in .dashboard/lib/api/tokens.js
+const EXPIRY_DAYS = [7, 30, 90, 365];
 const label = ref('');
 const password = ref('');
 const expires = ref(90);
@@ -137,6 +141,16 @@ async function create() {
 	catch (err) {
 		error.value = err instanceof Error ? err.message : t('error.generic', { msg: 'failed' });
 	}
+	finally {
+		// Never keep the password in memory longer than needed.
+		password.value = '';
+	}
+}
+
+function cancel() {
+	ui.apiTokenModalOpen = false;
+	password.value = '';
+	error.value = '';
 }
 
 async function copyToken() {

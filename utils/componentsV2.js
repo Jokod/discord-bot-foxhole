@@ -16,12 +16,44 @@ const {
 /** Soft per-TextDisplay cap (Discord also enforces total message limits). */
 const V2_TEXT_LIMIT = 4000;
 
+/**
+ * Discord caps the text of ALL TextDisplay components of one V2 message together
+ * (not just each one), and the number of components including nested ones.
+ * Content is never truncated: callers must keep payloads within these limits
+ * (capacity checks) and assertV2Payload() fails fast instead of sending a doomed request.
+ */
+const V2_TOTAL_TEXT_LIMIT = 4000;
+const V2_MAX_COMPONENTS = 40;
+
 /** Discord component type ids used in this module. */
 const TYPE_ACTION_ROW = 1;
 const TYPE_SECTION = 9;
 const TYPE_TEXT_DISPLAY = 10;
 const TYPE_SEPARATOR = 14;
 const TYPE_CONTAINER = 17;
+
+/**
+ * A Components V2 payload exceeds a Discord hard limit. Carries `status: 400` so
+ * isDisplayUpdateFailedError() treats it like an API rejection (callers roll back).
+ */
+class V2LimitError extends Error {
+	/**
+	 * @param {'text'|'components'} kind
+	 * @param {number} actual
+	 * @param {number} max
+	 */
+	constructor(kind, actual, max) {
+		super(kind === 'text'
+			? `Components V2 text is ${actual} chars (max ${max} across the message)`
+			: `Components V2 message has ${actual} components (max ${max}, nested included)`);
+		this.name = 'V2LimitError';
+		this.code = 'V2_LIMIT_EXCEEDED';
+		this.status = 400;
+		this.kind = kind;
+		this.actual = actual;
+		this.max = max;
+	}
+}
 
 /**
  * @param {number|bigint} [extra=0]
@@ -50,7 +82,10 @@ function isComponentsV2Message(message) {
  * @returns {import('discord.js').TextDisplayBuilder}
  */
 function textDisplay(markdown) {
-	const content = String(markdown ?? '').slice(0, V2_TEXT_LIMIT);
+	const content = String(markdown ?? '');
+	if (content.length > V2_TEXT_LIMIT) {
+		throw new V2LimitError('text', content.length, V2_TEXT_LIMIT);
+	}
 	return new TextDisplayBuilder().setContent(content || '\u200b');
 }
 
@@ -234,6 +269,7 @@ function v2Text(markdown, { ephemeral = false, accentColor = null } = {}) {
 	else {
 		components = textDisplays(body);
 	}
+	assertV2Limits(components);
 	return {
 		flags: v2Flags(ephemeral ? MessageFlags.Ephemeral : 0),
 		components,
@@ -304,10 +340,54 @@ function buildV2Payload({
 		components.push(textDisplay('\u200b'));
 	}
 
+	// Single choke point for every message built here (interaction replies bypass assertV2Payload).
+	assertV2Limits(components);
+
 	return {
 		flags: v2Flags(ephemeral ? MessageFlags.Ephemeral : 0),
 		components,
 	};
+}
+
+/**
+ * Total TextDisplay characters and nested component count of a V2 component tree.
+ * @param {unknown} components builders and/or raw JSON
+ * @returns {{ textLength: number, componentCount: number }}
+ */
+function measureV2(components) {
+	let textLength = 0;
+	let componentCount = 0;
+	const walk = (node) => {
+		if (!node || typeof node !== 'object') return;
+		if (Array.isArray(node)) {
+			node.forEach(walk);
+			return;
+		}
+		const json = typeof node.toJSON === 'function' ? node.toJSON() : node;
+		if (!json || typeof json !== 'object') return;
+		componentCount += 1;
+		if (json.type === TYPE_TEXT_DISPLAY && typeof json.content === 'string') {
+			textLength += json.content.length;
+		}
+		if (json.accessory) walk(json.accessory);
+		if (Array.isArray(json.components)) walk(json.components);
+	};
+	walk(components);
+	return { textLength, componentCount };
+}
+
+/**
+ * @param {unknown} components
+ * @throws {V2LimitError}
+ */
+function assertV2Limits(components) {
+	const { textLength, componentCount } = measureV2(components);
+	if (textLength > V2_TOTAL_TEXT_LIMIT) {
+		throw new V2LimitError('text', textLength, V2_TOTAL_TEXT_LIMIT);
+	}
+	if (componentCount > V2_MAX_COMPONENTS) {
+		throw new V2LimitError('components', componentCount, V2_MAX_COMPONENTS);
+	}
 }
 
 /**
@@ -331,6 +411,7 @@ function assertV2Payload(payload) {
 	const clean = { ...payload };
 	delete clean.content;
 	delete clean.embeds;
+	assertV2Limits(clean.components || []);
 	return clean;
 }
 
@@ -411,6 +492,7 @@ async function editOrRepostV2(message, channel, payload) {
  */
 function isDisplayUpdateFailedError(err) {
 	if (isUnknownMessageError(err)) return false;
+	if (err instanceof V2LimitError) return true;
 	const code = getDiscordErrorCode(err);
 	if (code != null) return true;
 	const status = err && typeof err === 'object' ? err.status : null;
@@ -419,6 +501,11 @@ function isDisplayUpdateFailedError(err) {
 
 module.exports = {
 	V2_TEXT_LIMIT,
+	V2_TOTAL_TEXT_LIMIT,
+	V2_MAX_COMPONENTS,
+	V2LimitError,
+	measureV2,
+	assertV2Limits,
 	v2Flags,
 	isComponentsV2Message,
 	textDisplay,

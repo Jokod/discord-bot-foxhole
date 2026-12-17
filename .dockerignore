@@ -2,7 +2,8 @@
 # (docker build -f .docker/Dockerfile . | docker compose build).
 
 # Dependencies & build
-node_modules
+**/node_modules
+.dashboard/dist
 npm-debug.log*
 coverage
 .nyc_output

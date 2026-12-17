@@ -60,10 +60,11 @@ async function refreshTrackedStockpileList(client, tracked) {
 		}
 
 		const translations = new Translate(client, tracked.server_id);
-		const payload = await buildStockpileListPayload(Stockpile, tracked.server_id, translations);
 		const messageType = 'stockpile_list';
 
 		return await withAsyncLock(trackedLockKey(tracked.server_id, messageType), async () => {
+			// Built inside the lock so a queued refresh never overwrites a newer render with stale data.
+			const payload = await buildStockpileListPayload(Stockpile, tracked.server_id, translations);
 			const existing = await findTrackedMessage(channel, tracked.server_id, messageType, {
 				model: TrackedMessage,
 			});

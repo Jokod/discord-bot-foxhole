@@ -114,22 +114,41 @@ async function bootstrapOrderBoard(channel, client, board) {
 }
 
 /**
+ * Why a refresh did not happen (returned, not thrown), mapped to its operator-message key.
+ * Thrown errors are classified by {@link classifyRefreshError}.
+ */
+const REFRESH_FAIL_REASON_KEYS = Object.freeze({
+	invalid_board: 'LOG_ORDER_REASON_INVALID_BOARD',
+	board_not_found: 'LOG_ORDER_REASON_BOARD_GONE',
+	channel_unavailable: 'LOG_ORDER_REASON_CHANNEL_UNAVAILABLE',
+	channel_deleted: 'LOG_ORDER_REASON_CHANNEL_DELETED',
+	access_denied: 'LOG_ORDER_REASON_ACCESS_DENIED',
+	display_limit: 'LOG_ORDER_REASON_DISPLAY_LIMIT',
+	error: 'LOG_ORDER_REASON_ERROR',
+});
+
+/**
+ * @param {unknown} err
+ * @returns {keyof typeof REFRESH_FAIL_REASON_KEYS}
+ */
+function classifyRefreshError(err) {
+	if (isMissingAccessError(err)) return 'access_denied';
+	if (err?.code === 'V2_LIMIT_EXCEEDED') return 'display_limit';
+	return 'error';
+}
+
+/**
+ * Refresh a board message and report why nothing was refreshed.
  * @param {import('discord.js').Client} client
  * @param {object} board
  * @param {import('discord.js').TextChannel} [channel]
+ * @returns {Promise<{ ok: true } | { ok: false, reason: keyof typeof REFRESH_FAIL_REASON_KEYS, detail?: string }>}
  */
-async function refreshOrderBoard(client, board, channel) {
-	if (!board?._id || !board?.guild_id) return false;
+async function refreshOrderBoardDetailed(client, board, channel) {
+	if (!board?._id || !board?.guild_id) return { ok: false, reason: 'invalid_board' };
 
 	const fresh = await OrderBoard.findById(board._id);
-	if (!fresh) {
-		console.warn(adminT('LOG_ORDER_REFRESH_SKIPPED', {
-			guild: guildLabel(client, board.guild_id),
-			board: board._id,
-			reason: adminT('LOG_ORDER_REASON_BOARD_GONE'),
-		}));
-		return false;
-	}
+	if (!fresh) return { ok: false, reason: 'board_not_found' };
 
 	let textChannel = channel;
 	let fetchError = null;
@@ -147,29 +166,26 @@ async function refreshOrderBoard(client, board, channel) {
 			board: fresh._id,
 			channel: fresh.channel_id,
 		}));
-		return false;
+		return { ok: false, reason: 'channel_deleted' };
 	}
 	if (!textChannel?.isTextBased?.()) {
-		const reason = textChannel
-			? adminT('LOG_ORDER_REASON_NOT_TEXT')
-			: adminT('LOG_ORDER_REASON_NOT_FETCHABLE', { channel: fresh.channel_id })
-				+ (fetchError ? ` (${fetchError.code ?? ''} ${fetchError.message})` : '');
-		console.warn(adminT('LOG_ORDER_REFRESH_SKIPPED', {
-			guild: guildLabel(client, fresh.guild_id),
-			board: fresh._id,
-			reason,
-		}));
-		return false;
+		return {
+			ok: false,
+			reason: 'channel_unavailable',
+			detail: fetchError ? `${fetchError.code ?? ''} ${fetchError.message}`.trim() : undefined,
+		};
 	}
 
 	const guild = textChannel.guild
 		?? client?.guilds?.cache?.get(fresh.guild_id)
 		?? null;
 	if (!botCanPostInChannel(textChannel, guild)) {
-		console.warn(
-			`[OrderBoard] access denied on channel ${textChannel.id} (guild ${guildLabel(client, fresh.guild_id)}, board ${fresh._id})`,
-		);
-		return false;
+		console.warn(adminT('LOG_ORDER_ACCESS_DENIED', {
+			channel: textChannel.id,
+			guild: guildLabel(client, fresh.guild_id),
+			board: fresh._id,
+		}));
+		return { ok: false, reason: 'access_denied' };
 	}
 
 	const messageType = `${MESSAGE_TYPE_BOARD}:${fresh._id}`;
@@ -211,8 +227,19 @@ async function refreshOrderBoard(client, board, channel) {
 			await createLogThread(textChannel, fresh, translations).catch(() => undefined);
 		}
 
-		return true;
+		return { ok: true };
 	});
+}
+
+/**
+ * @param {import('discord.js').Client} client
+ * @param {object} board
+ * @param {import('discord.js').TextChannel} [channel]
+ * @returns {Promise<boolean>}
+ */
+async function refreshOrderBoard(client, board, channel) {
+	const result = await refreshOrderBoardDetailed(client, board, channel);
+	return result.ok;
 }
 
 async function deleteOrderTrackedMessages(guildId, boardMongoId, channel = null, client = null) {
@@ -293,6 +320,30 @@ function refreshOrderBoardDebounced(client, board, channel) {
 }
 
 /**
+ * One-line, human-readable explanation of why boards failed, grouped by reason.
+ * @param {Array<{ reason: keyof typeof REFRESH_FAIL_REASON_KEYS, board: object, detail?: string }>} failures
+ * @param {import('discord.js').Client} client
+ * @returns {string}
+ */
+function explainRefreshFailures(failures, client) {
+	const byReason = new Map();
+	for (const f of failures) {
+		if (!byReason.has(f.reason)) byReason.set(f.reason, []);
+		byReason.get(f.reason).push(f);
+	}
+	return [...byReason.entries()].map(([reason, list]) => {
+		const shown = list.slice(0, 3).map((f) => `${guildLabel(client, f.board.guild_id)}/board ${f.board._id}`);
+		const more = list.length > shown.length ? adminT('LOG_ORDER_FAIL_MORE', { count: list.length - shown.length }) : '';
+		const detail = list[0].detail ? `: ${list[0].detail}` : '';
+		return adminT('LOG_ORDER_FAIL_GROUP', {
+			count: list.length,
+			reason: adminT(REFRESH_FAIL_REASON_KEYS[reason]) + detail,
+			boards: shown.join(', ') + more,
+		});
+	}).join(' | ');
+}
+
+/**
  * @param {import('discord.js').Client} client
  */
 async function syncAllOrderBoards(client) {
@@ -300,16 +351,26 @@ async function syncAllOrderBoards(client) {
 	let ok = 0;
 	let fail = 0;
 	let accessDenied = 0;
+	/** @type {Array<{ reason: keyof typeof REFRESH_FAIL_REASON_KEYS, board: object, detail?: string }>} */
+	const failures = [];
 	for (const board of boards) {
 		try {
-			const success = await refreshOrderBoard(client, board);
-			if (success) ok += 1;
-			else fail += 1;
+			const result = await refreshOrderBoardDetailed(client, board);
+			if (result.ok) {
+				ok += 1;
+			}
+			else {
+				fail += 1;
+				if (result.reason === 'access_denied') accessDenied += 1;
+				failures.push({ reason: result.reason, board, detail: result.detail });
+			}
 		}
 		catch (err) {
 			fail += 1;
+			const reason = classifyRefreshError(err);
+			failures.push({ reason, board, detail: reason === 'error' ? err.message : undefined });
 			const label = adminT('LOG_ORDER_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: board._id });
-			if (isMissingAccessError(err)) {
+			if (reason === 'access_denied') {
 				accessDenied += 1;
 				console.warn(label, err.message);
 			}
@@ -321,6 +382,9 @@ async function syncAllOrderBoards(client) {
 	console.log(accessDenied > 0
 		? adminT('LOG_ORDER_SYNC_DONE_ACCESS_DENIED', { ok, fail, accessDenied, total: boards.length })
 		: adminT('LOG_ORDER_SYNC_DONE', { ok, fail, total: boards.length }));
+	if (failures.length) {
+		console.warn(adminT('LOG_ORDER_FAIL_SUMMARY', { count: fail, reasons: explainRefreshFailures(failures, client) }));
+	}
 	return { ok, fail, accessDenied, total: boards.length };
 }
 
@@ -329,6 +393,8 @@ module.exports = {
 	buildOrderPayload,
 	bootstrapOrderBoard,
 	refreshOrderBoard,
+	refreshOrderBoardDetailed,
+	REFRESH_FAIL_REASON_KEYS,
 	refreshOrderBoardDebounced,
 	deleteOrderTrackedMessages,
 	deleteOrderBoard,

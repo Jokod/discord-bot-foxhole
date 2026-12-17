@@ -1,3 +1,6 @@
+const { editOrRepostV2 } = require('./componentsV2.js');
+const { withAsyncLock, trackedLockKey } = require('./asyncLock.js');
+
 /**
  * Utilitaires pour retrouver ou sauvegarder un message Discord dont on garde la référence.
  * Utilisé pour éditer un message existant plutôt que d'en poster un nouveau.
@@ -82,9 +85,6 @@ async function editTrackedOrFallback({
 	editPayload,
 	fallbackSend,
 }) {
-	const { editOrRepostV2 } = require('./componentsV2.js');
-	const { withAsyncLock, trackedLockKey } = require('./asyncLock.js');
-
 	return withAsyncLock(trackedLockKey(serverId, messageType), async () => {
 		const message = await findTrackedMessage(channel, serverId, messageType, { model, fallbackMatcher });
 		if (message) {

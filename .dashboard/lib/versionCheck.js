@@ -3,6 +3,8 @@
 const rootPkg = require('../../package.json');
 
 const CACHE_TTL_MS = 60 * 60 * 1000;
+const FAILURE_TTL_MS = 5 * 60 * 1000;
+const FETCH_TIMEOUT_MS = 5000;
 
 /** @type {{ at: number, payload: object } | null} */
 let cache = null;
@@ -69,9 +71,16 @@ async function getVersionStatus(opts = {}) {
 
 	if (!local) return noUpdate('');
 
-	if (cache && (now() - cache.at) < ttl) {
+	if (cache && (now() - cache.at) < (cache.failed ? Math.min(FAILURE_TTL_MS, ttl) : ttl)) {
 		return { ...cache.payload, local };
 	}
+
+	// Cache failures briefly: GitHub's unauthenticated limit is 60 req/h per IP.
+	const fail = () => {
+		const payload = noUpdate(local);
+		cache = { at: now(), payload, failed: true };
+		return payload;
+	};
 
 	const repo = parseGithubRepo(githubUrl);
 	if (!repo || typeof fetchFn !== 'function') {
@@ -85,11 +94,12 @@ async function getVersionStatus(opts = {}) {
 				Accept: 'application/vnd.github+json',
 				'User-Agent': 'FoxBot-Dashboard',
 			},
+			signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 		});
-		if (!res.ok) return noUpdate(local);
+		if (!res.ok) return fail();
 		const data = await res.json();
 		const tag = normalizeVersion(data.tag_name || data.name);
-		if (!tag) return noUpdate(local);
+		if (!tag) return fail();
 		const releaseUrl = typeof data.html_url === 'string' && data.html_url
 			? data.html_url
 			: `https://github.com/${repo.owner}/${repo.repo}/releases/tag/${data.tag_name || tag}`;
@@ -103,7 +113,7 @@ async function getVersionStatus(opts = {}) {
 		return payload;
 	}
 	catch {
-		return noUpdate(local);
+		return fail();
 	}
 }
 

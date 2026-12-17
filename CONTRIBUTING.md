@@ -56,6 +56,8 @@ npm run dev     # Development (auto-reload with nodemon)
 npm run start   # Production
 ```
 
+Dashboard (optional): `cd .dashboard && npm install && npm run build`, then `npm run dashboard` from the root. For frontend work, `npm run dev` + `npm run web:dev` in `.dashboard/` (the dev scripts set `DASHBOARD_DEV_ORIGINS=1` so the Vite origin passes the CSRF check; never set it in production).
+
 ---
 
 ## Project Structure
@@ -67,7 +69,7 @@ npm run start   # Production
 ├── interactions/
 │   ├── autocomplete/           # Autocomplete handlers
 │   ├── buttons/                # Button interaction handlers
-│   ├── embeds/                 # Embed builders
+│   ├── embeds/                 # Components V2 message builders (boards, lists)
 │   ├── modals/                 # Modal handlers
 │   ├── select-menus/           # Select menu handlers
 │   └── slash/                  # Slash command handlers
@@ -93,11 +95,12 @@ npm run start   # Production
 │   ├── migrate/                # DB migrations (+ lib/)
 │   ├── tools/                  # i18n parity, mongo backup, coverage badge
 │   └── lib/wiki-sync/          # Wiki sync pipeline
-├── .dashboard/                 # Optional local stats dashboard (self-host)
+├── .dashboard/                 # Optional stats dashboard (self-host, own npm project)
 │   ├── server.js               # Entry point
 │   ├── lib/                    # auth, handlers, api/, wiki/
 │   ├── docs/                   # OpenAPI spec + Swagger UI
-│   ├── assets/                 # Frontend static files
+│   ├── web/                    # Vue 3 + Vite frontend (sources)
+│   ├── dist/                   # Frontend build output (npm run build)
 │   └── i18n/
 └── __tests__/                  # Unit tests (mirrors source structure)
 ```
@@ -225,6 +228,13 @@ When adding a route under `/api/public/*`: set a `DASHBOARD_API_*` flag in `.env
    ```
 
 5. Run `npm run i18n:check`.
+
+---
+
+## Components V2 messages
+
+Boards and lists are Components V2 messages (no `content` / `embeds`). Discord enforces **4000 text characters in total** across all text displays and **40 components** (nested included). Build payloads with `buildV2Payload` from `utils/componentsV2.js`: it throws `V2LimitError` instead of letting Discord reject the request. **Never truncate** user-visible text to fit — check capacity before adding (see `getOrderAddCapacity` in `interactions/embeds/orderBoard.js`) or switch to a more compact layout (see `stockpileList.js`).
+
 ---
 
 ## Tests
@@ -235,11 +245,11 @@ Unit tests live in `__tests__/` and mirror the source structure. The project use
 npm test                # Run all tests
 npm run test:watch      # Watch mode
 npm run test:coverage   # Coverage report
-npm run test:ci         # lint + i18n parity + coverage (same as CI)
+npm run test:ci         # dashboard install/build/Vitest + lint + i18n/version parity + Jest 100% coverage (same as CI)
 npm run i18n:check      # en/es/fr/ru/zh-cn key parity
 ```
 
-CI (`.github/workflows/integration.yaml`) runs lint, i18n parity, then Jest with coverage. New tests under `__tests__/` are picked up automatically.
+CI (`.github/workflows/integration.yaml`) runs lint, i18n and version parity, the dashboard build and Vitest, then Jest with a 100% global coverage threshold. New tests under `__tests__/` are picked up automatically.
 
 Manual smoke after upgrades: checklist in [docs/MIGRATION.md](docs/MIGRATION.md).
 

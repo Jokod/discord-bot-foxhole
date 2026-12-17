@@ -8,7 +8,12 @@ const {
 const { formatForDisplay } = require('../../utils/formatLocation.js');
 const { safeEscapeMarkdown } = require('../../utils/markdown.js');
 const { STOCKPILE_MAX_ACTIVE } = require('../../utils/constants.js');
-const { buildV2Payload, v2Text, joinBlocks } = require('../../utils/componentsV2.js');
+const {
+	buildV2Payload,
+	v2Text,
+	joinBlocks,
+	V2_MAX_COMPONENTS,
+} = require('../../utils/componentsV2.js');
 
 /** Stable accent for stockpile list (no urgency). */
 const STOCKPILE_ACCENT = 0xF1C40F;
@@ -16,6 +21,14 @@ const STOCKPILE_ACCENT_WARN = 0xE67E22;
 const STOCKPILE_ACCENT_CRITICAL = 0xE74C3C;
 const ONE_HOUR_MS = 60 * 60 * 1000;
 const SIX_HOURS_MS = 6 * ONE_HOUR_MS;
+
+/**
+ * Discord allows 40 components per V2 message (nested included). The list shows up to
+ * STOCKPILE_MAX_ACTIVE reset buttons in rows of 5; what remains is the budget for the
+ * container's text/separator children (container itself counts for 1).
+ */
+const BUTTON_ROWS_MAX = Math.ceil(STOCKPILE_MAX_ACTIVE / 5);
+const MAX_LIST_CHILDREN = V2_MAX_COMPONENTS - 1 - BUTTON_ROWS_MAX - STOCKPILE_MAX_ACTIVE;
 
 /** Discord limite les labels de bouton à 80 caractères. */
 const DISCORD_MAX_BUTTON_LABEL_LENGTH = 80;
@@ -172,10 +185,14 @@ function buildStockpileTextParts(stocks, translations, nowMs) {
 	const titleText = `### ${title}`;
 	const footerText = `*${footer}*`;
 	const bodyText = regionBlocks.join('\n\n');
-	const children = joinBlocks(
+	let children = joinBlocks(
 		[[titleText, footerText], ...regionBlocks],
 		{ break: 'large' },
 	);
+	if (children.length > MAX_LIST_CHILDREN) {
+		// Many regions: one text block per region + separators would blow the 40-component cap.
+		children = joinBlocks([[titleText, footerText], bodyText], { break: 'large' });
+	}
 	return {
 		titleText,
 		bodyText,
@@ -365,6 +382,7 @@ module.exports = {
 	STOCKPILE_ACCENT_CRITICAL,
 	accentForStockpiles,
 	buildStockpileListDisplay,
+	MAX_LIST_CHILDREN,
 	buildStockpileTextParts,
 	buildStockpileListPayload,
 	buildStockpileListComponents,

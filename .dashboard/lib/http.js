@@ -15,6 +15,9 @@ const ASSET_TYPES = {
 	'.woff2': 'font/woff2',
 };
 
+const HASHED_ASSET_RE = /-[\w-]{8,}\.(?:js|css|woff2?|svg|png)$/;
+const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
+
 const BUILD_REQUIRED_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>FoxBot Dashboard</title></head><body><p>Dashboard frontend not built. Run <code>npm install</code> and <code>npm run build</code> in <code>.dashboard/</code>.</p></body></html>';
 
 function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAssetsDir }) {
@@ -61,6 +64,23 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 		sendJson(res, 401, { error: 'Not authenticated', code: 'error.auth' });
 	}
 
+	let indexCache = { mtimeMs: 0, html: null };
+
+	function readIndexHtml() {
+		let stat;
+		try {
+			stat = fs.statSync(indexPath);
+		}
+		catch {
+			indexCache = { mtimeMs: 0, html: null };
+			return null;
+		}
+		if (indexCache.html == null || indexCache.mtimeMs !== stat.mtimeMs) {
+			indexCache = { mtimeMs: stat.mtimeMs, html: fs.readFileSync(indexPath, 'utf8') };
+		}
+		return indexCache.html;
+	}
+
 	function sendHtml(res) {
 		res.writeHead(200, {
 			'Content-Type': 'text/html; charset=utf-8',
@@ -70,15 +90,10 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 			'Referrer-Policy': 'no-referrer',
 			'Content-Security-Policy': DASHBOARD_CSP,
 		});
-		if (fs.existsSync(indexPath)) {
-			res.end(fs.readFileSync(indexPath, 'utf8'));
-		}
-		else {
-			res.end(BUILD_REQUIRED_HTML);
-		}
+		res.end(readIndexHtml() ?? BUILD_REQUIRED_HTML);
 	}
 
-	function sendFile(res, filePath, { cache = 'no-store' } = {}) {
+	function sendFile(res, filePath, { cache }) {
 		if (!fs.existsSync(filePath) || !fs.statSync(filePath).isFile()) {
 			res.writeHead(404, { 'Content-Type': 'text/plain' });
 			res.end('Not found');
@@ -141,7 +156,8 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 			res.end('Not found');
 			return;
 		}
-		return sendFile(res, filePath);
+		// Vite emits content-hashed filenames: safe to cache forever.
+		return sendFile(res, filePath, { cache: HASHED_ASSET_RE.test(rel) ? IMMUTABLE_CACHE : 'no-store' });
 	}
 
 	return {
