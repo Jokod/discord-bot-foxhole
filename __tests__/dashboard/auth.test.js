@@ -739,10 +739,13 @@ describe('dashboard auth', () => {
 	it('locks every client out once failed logins pile up across many addresses', async () => {
 		await ensureDefaultAdmin();
 		store = { ...store, ...hashPassword('long-enough-pw'), isDefault: false };
+		// Instant, always-wrong key: 50 real scrypt runs would make this test slow on busy machines.
+		const scrypt = jest.spyOn(crypto, 'scrypt').mockImplementation((_p, _s, _l, _o, cb) => cb(null, Buffer.alloc(64)));
 		for (let i = 0; i < 50; i += 1) {
 			const req = { headers: {}, socket: { remoteAddress: `198.51.100.${i}` } };
 			expect(await validateLogin('admin', 'wrong', req)).toBeNull();
 		}
+		scrypt.mockRestore();
 		const fresh = { headers: {}, socket: { remoteAddress: '198.51.100.200' } };
 		await expect(validateLogin('admin', 'long-enough-pw', fresh)).rejects.toMatchObject({ code: 'AUTH_RATE_LIMIT' });
 		resetLoginAttemptsForTests();
