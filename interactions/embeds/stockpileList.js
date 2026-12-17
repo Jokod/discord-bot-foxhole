@@ -13,6 +13,7 @@ const {
 	v2Text,
 	joinBlocks,
 	V2_MAX_COMPONENTS,
+	isComponentsV2Message,
 } = require('../../utils/componentsV2.js');
 
 /** Stable accent for stockpile list (no urgency). */
@@ -176,7 +177,7 @@ function buildStockpileTextParts(stocks, translations, nowMs) {
 		regionBlocks.push(lines.join('\n').trimEnd());
 	}
 
-	const title = `🔑 ${translations.translate('STOCKPILE_LIST_CODES')}`;
+	const title = stockpileListTitle(translations);
 	const activeCount = sortedById.filter((s) => !s.deleted).length;
 	const footer = translations.translate('STOCKPILE_LIST_FOOTER', {
 		active: activeCount,
@@ -376,7 +377,38 @@ async function buildStockpileManagePayload(Stockpile, guildId, translations, { e
 	});
 }
 
+const STOCKPILE_MESSAGE_TYPE = 'stockpile_list';
+
+/**
+ * @param {import('../../utils/translations.js')} translations
+ */
+function stockpileListTitle(translations) {
+	return `🔑 ${translations.translate('STOCKPILE_LIST_CODES')}`;
+}
+
+/**
+ * Finds the bot's own list message in a channel when it is no longer tracked in the database
+ * (legacy embed or Components V2 message).
+ * @param {import('discord.js').Client} client
+ * @param {import('../../utils/translations.js')} translations
+ * @returns {(messages: import('discord.js').Collection<string, object>) => object|null}
+ */
+function createStockpileListMatcher(client, translations) {
+	const expectedTitle = stockpileListTitle(translations);
+	return (messages) => messages.find((m) => {
+		if (m.author?.id !== client.user.id) return false;
+		if (m.embeds?.[0]?.title === expectedTitle) return true;
+		if (isComponentsV2Message(m)) {
+			return JSON.stringify(m.components ?? []).includes(expectedTitle);
+		}
+		return false;
+	}) ?? null;
+}
+
 module.exports = {
+	STOCKPILE_MESSAGE_TYPE,
+	stockpileListTitle,
+	createStockpileListMatcher,
 	STOCKPILE_ACCENT,
 	STOCKPILE_ACCENT_WARN,
 	STOCKPILE_ACCENT_CRITICAL,

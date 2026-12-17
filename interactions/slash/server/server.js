@@ -3,12 +3,13 @@ const {
 	ButtonBuilder,
 	ButtonStyle,
 	SlashCommandBuilder,
-	PermissionFlagsBits,
+	InteractionContextType,
 } = require('discord.js');
 const { Server } = require('../../../data/models.js');
 const Translate = require('../../../utils/translations.js');
 const { deleteAllOrderLogThreads, ensureAllOrderLogThreads } = require('../../../utils/orderBoardLog.js');
 const { previewServerWarData } = require('../../../utils/serverReset.js');
+const { canManageServer } = require('../../../utils/server-permissions.js');
 const { getWarStatusSummary } = require('../../../utils/foxholeWarApi.js');
 const { encode } = require('../../../shared/customId.js');
 const { v2Text, buildV2Payload } = require('../../../utils/componentsV2.js');
@@ -17,6 +18,7 @@ const { getRandomColor } = require('../../../utils/colors.js');
 module.exports = {
 	data: new SlashCommandBuilder()
 		.setName('server')
+		.setContexts(InteractionContextType.Guild)
 		.setNameLocalizations({
 			'es-ES': 'servidor',
 			fr: 'serveur',
@@ -202,6 +204,10 @@ module.exports = {
 			`**${translations.translate('SERVER_FIELD_GUILD_LOGS')}:** ${translations.translate(logsEnabled ? 'SERVER_LOGS_ENABLED' : 'SERVER_LOGS_DISABLED')}`,
 		].join('\n');
 
+		if (subcommand !== 'infos' && !canManageServer(interaction)) {
+			return interaction.reply(v2Text(translations.translate('NO_PERMS'), { ephemeral: true }));
+		}
+
 		const lang = interaction.options.getString('lang');
 		const camp = interaction.options.getString('camp');
 
@@ -259,11 +265,6 @@ module.exports = {
 			));
 		}
 		case 'reset': {
-			const canManage = interaction.member?.permissions?.has(PermissionFlagsBits.ManageGuild);
-			if (!canManage) {
-				return interaction.reply(v2Text(translations.translate('NO_PERMS'), { ephemeral: true }));
-			}
-
 			const [preview, war] = await Promise.all([
 				previewServerWarData(guild.id),
 				getWarStatusSummary().catch(() => ({ available: false })),

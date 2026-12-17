@@ -163,6 +163,30 @@ describe('Slash command /server', () => {
 		expect(interaction.reply).toHaveBeenCalledWith(v2Text('SERVER_SET_LOGS_OFF_REPLY', { ephemeral: true }));
 	});
 
+	it.each([
+		['lang', { lang: 'fr' }],
+		['camp', { camp: 'colonial' }],
+		['logs', { enabled: false }],
+	])('subcommand %s: refuse sans permission Manage Server', async (subcommand, opts) => {
+		mockServerFindOne.mockResolvedValue({ guild_id: 'guild-123', lang: 'en', camp: 'warden' });
+		const interaction = createInteraction(subcommand, { ...opts, canManage: false });
+
+		await serverCommand.execute(interaction);
+
+		expect(mockServerFindOneAndUpdate).not.toHaveBeenCalled();
+		expect(deleteAllOrderLogThreads).not.toHaveBeenCalled();
+		expect(interaction.reply).toHaveBeenCalledWith(v2Text('NO_PERMS', { ephemeral: true }));
+	});
+
+	it('subcommand infos: reste accessible sans permission Manage Server', async () => {
+		mockServerFindOne.mockResolvedValue({ guild_id: 'guild-123', lang: 'en', camp: 'warden' });
+		const interaction = createInteraction('infos', { canManage: false });
+
+		await serverCommand.execute(interaction);
+
+		expectV2Call(interaction.reply, { text: 'SERVER_TITLE_CONFIGURATION' });
+	});
+
 	it('subcommand reset: refuse sans permission', async () => {
 		mockServerFindOne.mockResolvedValue({ guild_id: 'guild-123', lang: 'en', camp: 'warden' });
 		const interaction = createInteraction('reset', { canManage: false });

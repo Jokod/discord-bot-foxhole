@@ -1,21 +1,25 @@
 const {
 	SlashCommandBuilder,
+	InteractionContextType,
 } = require('discord.js');
 const { Stockpile, TrackedMessage } = require('../../../data/models.js');
 const Translate = require('../../../utils/translations.js');
 const { editTrackedOrFallback } = require('../../../utils/trackedMessage.js');
 const {
+	STOCKPILE_MESSAGE_TYPE,
 	buildStockpileListPayload,
 	buildStockpileManagePayload,
+	createStockpileListMatcher,
 } = require('../../embeds/stockpileList.js');
 const { canAccessStockpileManage } = require('../../../utils/stockpile-permissions.js');
-const { v2Text, isComponentsV2Message } = require('../../../utils/componentsV2.js');
+const { v2Text } = require('../../../utils/componentsV2.js');
 const { buildLabeledModal, TextInputStyle } = require('../../../utils/modalLabels.js');
 
 module.exports = {
 	init: true,
 	data: new SlashCommandBuilder()
 		.setName('stockpile')
+		.setContexts(InteractionContextType.Guild)
 		.setNameLocalizations({
 			'es-ES': 'deposito',
 			fr: 'depot',
@@ -82,24 +86,8 @@ module.exports = {
 		),
 	async execute(interaction) {
 		const { client, guild, options } = interaction;
-		const translations = new Translate(client, guild?.id);
-		if (!guild) {
-			return interaction.reply(v2Text(translations.translate('NO_DM'), { ephemeral: true }));
-		}
+		const translations = new Translate(client, guild.id);
 		const subcommand = options.getSubcommand();
-
-		const MESSAGE_TYPE = 'stockpile_list';
-		const expectedListTitle = `🔑 ${translations.translate('STOCKPILE_LIST_CODES')}`;
-		const fallbackMatcher = (msgs) =>
-			msgs.find((m) => {
-				if (m.author?.id !== client.user.id) return false;
-				if (m.embeds?.[0]?.title === expectedListTitle) return true;
-				if (isComponentsV2Message(m)) {
-					const raw = JSON.stringify(m.components ?? []);
-					return raw.includes(expectedListTitle);
-				}
-				return false;
-			}) ?? null;
 
 		switch (subcommand) {
 		case 'add':
@@ -161,9 +149,9 @@ module.exports = {
 			const result = await editTrackedOrFallback({
 				channel: interaction.channel,
 				serverId: guild.id,
-				messageType: MESSAGE_TYPE,
+				messageType: STOCKPILE_MESSAGE_TYPE,
 				model: TrackedMessage,
-				fallbackMatcher,
+				fallbackMatcher: createStockpileListMatcher(client, translations),
 				editPayload: payload,
 				fallbackSend: () => interaction.editReply(payload),
 			});

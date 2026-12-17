@@ -1,5 +1,6 @@
 const {
 	SlashCommandBuilder,
+	InteractionContextType,
 } = require('discord.js');
 const { Operation } = require('../../../data/models.js');
 const Translate = require('../../../utils/translations.js');
@@ -17,8 +18,9 @@ module.exports = {
 	init: true,
 	data: new SlashCommandBuilder()
 		.setName('order')
+		.setContexts(InteractionContextType.Guild)
 		.setNameLocalizations({
-			'es-ES': 'comando',
+			'es-ES': 'pedido',
 			fr: 'commande',
 			ru: 'заказ',
 			'zh-CN': '订单',

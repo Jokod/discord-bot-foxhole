@@ -1,12 +1,15 @@
-const { SlashCommandBuilder } = require('discord.js');
+const { SlashCommandBuilder, InteractionContextType, PermissionFlagsBits } = require('discord.js');
 const { Server } = require('../../../data/models.js');
 const Translate = require('../../../utils/translations.js');
 const { v2Text, buildV2Payload } = require('../../../utils/componentsV2.js');
 const { getRandomColor } = require('../../../utils/colors.js');
+const { canManageServer } = require('../../../utils/server-permissions.js');
 
 module.exports = {
 	data: new SlashCommandBuilder()
 		.setName('setup')
+		.setContexts(InteractionContextType.Guild)
+		.setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
 		.setNameLocalizations({
 			'es-ES': 'configurar',
 			fr: 'configurer',
@@ -87,8 +90,14 @@ module.exports = {
 		),
 	async execute(interaction) {
 		const guild = interaction.guild;
-		const server = await Server.findOne({ guild_id: interaction.guild.id });
 		const translations = new Translate(interaction.client, guild.id);
+
+		if (!canManageServer(interaction)) {
+			await interaction.reply(v2Text(translations.translate('NO_PERMS'), { ephemeral: true }));
+			return;
+		}
+
+		const server = await Server.findOne({ guild_id: guild.id });
 
 		if (server) {
 			await interaction.reply(v2Text(translations.translate('SERVER_IS_ALREADY_INIT'), { ephemeral: true }));
