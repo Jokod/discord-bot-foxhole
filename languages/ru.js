@@ -87,7 +87,7 @@ module.exports = {
 	HELP_NOT_FOUND_HINT: 'Доступные команды: %commands%',
 
 	COMMAND_EXECUTE_ERROR: 'Произошла ошибка при выполнении команды.',
-	BOT_MISSING_CHANNEL_ACCESS: 'Я не могу писать в этом канале (Missing Access / Missing Permissions). Дайте боту **Просмотр канала**, **Отправка сообщений** и **Встраивание ссылок** (и права на ветки, если включены Logs).',
+	BOT_MISSING_CHANNEL_ACCESS: 'Я не могу писать в этом канале (Missing Access / Missing Permissions).\n\n1. В этом канале (и категории): выдайте боту **Просмотр канала**, **Отправка сообщений** и **Чтение истории сообщений**.\n2. Или заново авторизуйте FoxBot с нужными правами: %url%',
 	NO_DM: 'Я не могу выполнить эту команду в личных сообщениях!',
 	NO_PERMS: 'У вас нет прав для использования этой команды.',
 	// SERVER ---------------------------------------------
@@ -369,4 +369,6 @@ module.exports = {
 	LOG_COMMANDS_PERMISSION_FIX: '📝 Решение: пригласите бота заново со scope "bot" И "applications.commands"',
 	LOG_COMMANDS_INVITE_URL: '🔗 Ссылка-приглашение: %url%',
 	LOG_COMMANDS_PERMISSION_ALT: '⚠️  Альтернатива: укажите APP_ENV=prod в .env, чтобы использовать глобальные команды (синхронизация до 1 ч)',
+	LOG_COMMANDS_CLIENT_ID_MISSING: '(CLIENT_ID не задан)',
+	LOG_ORDER_SYNC_DONE_ACCESS_DENIED: '[OrderBoard] syncAllOrderBoards завершено: ok=%ok% ошибок=%fail% доступ_запрещён=%accessDenied% всего=%total%',
 };

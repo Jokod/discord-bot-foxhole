@@ -55,7 +55,7 @@ describe('adminT', () => {
 
 	it('keeps replacement patterns in values literal', () => {
 		expect(adminT('LOG_ORDER_BOARD_REMOVED', { guild: 'A$&B$\'C', board: 'b1', channel: 'c1' }))
-			.toBe('[OrderBoard] Board removed for server A$&B$\'C (board b1): channel c1 was deleted');
+			.toBe('[OrderBoard] Board removed for guild A$&B$\'C (board b1): channel c1 was deleted');
 	});
 
 	it('uses LANGUAGE', () => {

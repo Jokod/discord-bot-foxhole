@@ -16,6 +16,10 @@ const {
 	editOrRepostV2,
 } = require('./componentsV2.js');
 const { withAsyncLock, trackedLockKey } = require('./asyncLock.js');
+const {
+	botCanPostInChannel,
+	isMissingAccessError,
+} = require('./discordAccess.js');
 
 const refreshTimers = new Map();
 const REFRESH_DEBOUNCE_MS = 300;
@@ -158,6 +162,16 @@ async function refreshOrderBoard(client, board, channel) {
 		return false;
 	}
 
+	const guild = textChannel.guild
+		?? client?.guilds?.cache?.get(fresh.guild_id)
+		?? null;
+	if (!botCanPostInChannel(textChannel, guild)) {
+		console.warn(
+			`[OrderBoard] access denied on channel ${textChannel.id} (guild ${guildLabel(client, fresh.guild_id)}, board ${fresh._id})`,
+		);
+		return false;
+	}
+
 	const messageType = `${MESSAGE_TYPE_BOARD}:${fresh._id}`;
 
 	return withAsyncLock(trackedLockKey(fresh.guild_id, messageType), async () => {
@@ -269,7 +283,9 @@ function refreshOrderBoardDebounced(client, board, channel) {
 			}
 			catch (err) {
 				resolve(false);
-				console.error(adminT('LOG_ORDER_DEBOUNCED_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: key }), err.message);
+				const label = adminT('LOG_ORDER_DEBOUNCED_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: key });
+				if (isMissingAccessError(err)) console.warn(label, err.message);
+				else console.error(label, err.message);
 			}
 		}, REFRESH_DEBOUNCE_MS);
 		refreshTimers.set(key, { timer, resolve });
@@ -283,6 +299,7 @@ async function syncAllOrderBoards(client) {
 	const boards = await OrderBoard.find({ status: { $in: ['open', 'closed'] } }).lean();
 	let ok = 0;
 	let fail = 0;
+	let accessDenied = 0;
 	for (const board of boards) {
 		try {
 			const success = await refreshOrderBoard(client, board);
@@ -291,11 +308,20 @@ async function syncAllOrderBoards(client) {
 		}
 		catch (err) {
 			fail += 1;
-			console.error(adminT('LOG_ORDER_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: board._id }), err.message);
+			const label = adminT('LOG_ORDER_REFRESH_FAILED', { guild: guildLabel(client, board.guild_id), board: board._id });
+			if (isMissingAccessError(err)) {
+				accessDenied += 1;
+				console.warn(label, err.message);
+			}
+			else {
+				console.error(label, err.message);
+			}
 		}
 	}
-	console.log(adminT('LOG_ORDER_SYNC_DONE', { ok, fail, total: boards.length }));
-	return { ok, fail, total: boards.length };
+	console.log(accessDenied > 0
+		? adminT('LOG_ORDER_SYNC_DONE_ACCESS_DENIED', { ok, fail, accessDenied, total: boards.length })
+		: adminT('LOG_ORDER_SYNC_DONE', { ok, fail, total: boards.length }));
+	return { ok, fail, accessDenied, total: boards.length };
 }
 
 module.exports = {

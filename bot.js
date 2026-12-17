@@ -9,7 +9,7 @@ const {
 } = require('discord.js');
 const mongoose = require('mongoose');
 const getFiles = require('./utils/getFiles');
-const { BOT_INVITE_PERMISSIONS } = require('./utils/constants.js');
+const { buildBotInviteUrl } = require('./utils/discordAccess.js');
 const { Server, OrderBoard, Operation } = require('./data/models.js');
 const Translate = require('./utils/translations.js');
 const { adminT } = require('./utils/adminI18n.js');
@@ -134,11 +134,13 @@ const registerSlashCommands = async () => {
 	}
 	catch (error) {
 		if (error.code === 50001) {
-			const inviteUrl = `https://discord.com/api/oauth2/authorize?client_id=${process.env.CLIENT_ID}&permissions=${BOT_INVITE_PERMISSIONS}&scope=bot%20applications.commands`;
 			console.error(adminT('LOG_COMMANDS_PERMISSION_ERROR'));
 			console.error(adminT('LOG_COMMANDS_PERMISSION_FIX'));
-			console.error(adminT('LOG_COMMANDS_INVITE_URL', { url: inviteUrl }));
-			console.error(`\n${adminT('LOG_COMMANDS_PERMISSION_ALT')}`);
+			console.error(adminT('LOG_COMMANDS_INVITE_URL', {
+				url: buildBotInviteUrl() || adminT('LOG_COMMANDS_CLIENT_ID_MISSING'),
+			}));
+			console.error(`
+${adminT('LOG_COMMANDS_PERMISSION_ALT')}`);
 		}
 		else {
 			console.error(error);
