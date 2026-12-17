@@ -8,6 +8,7 @@ export default mergeConfig(
 			environment: 'happy-dom',
 			include: ['src/**/*.{test,spec}.{ts,tsx}'],
 			globals: false,
+			setupFiles: ['./src/test/setup.ts'],
 		},
 	}),
 );
