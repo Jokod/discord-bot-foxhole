@@ -51,6 +51,15 @@ describe('orderBoardLog', () => {
 		expect(create).not.toHaveBeenCalled();
 	});
 
+	it('createLogThread no-op si le salon ne supporte pas les threads', async () => {
+		const board = { _id: 'b1', guild_id: 'g1', name: 'Prod' };
+		const translations = { translate: (k) => k };
+
+		await expect(createLogThread({ id: 'voice' }, board, translations)).resolves.toBeNull();
+		await expect(createLogThread(null, board, translations)).resolves.toBeNull();
+		expect(Server.findOne).not.toHaveBeenCalled();
+	});
+
 	it('createLogThread crée un thread autonome si logs activés', async () => {
 		const setLocked = jest.fn().mockResolvedValue(undefined);
 		const send = jest.fn();

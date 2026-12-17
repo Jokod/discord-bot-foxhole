@@ -109,13 +109,26 @@ async function refreshOrderBoard(client, board, channel) {
 	if (!board?._id || !board?.guild_id) return false;
 
 	const fresh = await OrderBoard.findById(board._id);
-	if (!fresh) return false;
+	if (!fresh) {
+		console.warn(`[OrderBoard] refresh skipped for serveur ${guildLabel(client, board.guild_id)} (board ${board._id}): board no longer in DB`);
+		return false;
+	}
 
 	let textChannel = channel;
+	let fetchError = null;
 	if (!textChannel) {
-		textChannel = await client.channels.fetch(fresh.channel_id).catch(() => null);
+		textChannel = await client.channels.fetch(fresh.channel_id).catch((err) => {
+			fetchError = err;
+			return null;
+		});
 	}
-	if (!textChannel?.isTextBased?.()) return false;
+	if (!textChannel?.isTextBased?.()) {
+		const reason = textChannel
+			? 'channel is not text-based'
+			: `channel ${fresh.channel_id} not fetchable${fetchError ? ` (${fetchError.code ?? ''} ${fetchError.message})` : ''}`;
+		console.warn(`[OrderBoard] refresh skipped for serveur ${guildLabel(client, fresh.guild_id)} (board ${fresh._id}): ${reason}`);
+		return false;
+	}
 
 	const { embed, components, translations } = await buildOrderPayload(client, fresh);
 	const messageType = `${MESSAGE_TYPE_BOARD}:${fresh._id}`;

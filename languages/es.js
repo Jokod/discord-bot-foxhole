@@ -318,5 +318,10 @@ module.exports = {
 	NOTIFICATION_EXPIRING_IN_6H: 'en 6 h',
 	NOTIFICATION_EXPIRING_IN_1H: 'en 1 h',
 	NOTIFICATION_EXPIRING_IN_30M: 'en 30 min',
-
+	ALERT_MONGO_UNREACHABLE: 'MongoDB inaccesible (%attempts% intentos fallidos)',
+	ALERT_MONGO_RECOVERED: 'Conexión con MongoDB restablecida tras %attempts% intentos',
+	ALERT_MONGO_DISCONNECTED: 'MongoDB desconectado',
+	ALERT_MONGO_RECONNECTED: 'MongoDB reconectado',
+	ALERT_UNHANDLED_REJECTION: 'Promesa rechazada sin gestionar',
+	ALERT_UNCAUGHT_EXCEPTION: 'Excepción no capturada, el bot se detiene',
 };

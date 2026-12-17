@@ -317,5 +317,10 @@ module.exports = {
 	NOTIFICATION_EXPIRING_IN_6H: '6 小时后',
 	NOTIFICATION_EXPIRING_IN_1H: '1 小时后',
 	NOTIFICATION_EXPIRING_IN_30M: '30 分钟后',
-
+	ALERT_MONGO_UNREACHABLE: '无法连接 MongoDB（已失败 %attempts% 次）',
+	ALERT_MONGO_RECOVERED: '尝试 %attempts% 次后，MongoDB 连接已恢复',
+	ALERT_MONGO_DISCONNECTED: 'MongoDB 已断开连接',
+	ALERT_MONGO_RECONNECTED: 'MongoDB 已重新连接',
+	ALERT_UNHANDLED_REJECTION: '未处理的 Promise 拒绝',
+	ALERT_UNCAUGHT_EXCEPTION: '未捕获的异常，机器人即将退出',
 };

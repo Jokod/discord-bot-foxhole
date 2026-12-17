@@ -12,6 +12,7 @@ const getFiles = require('./utils/getFiles');
 const { BOT_INVITE_PERMISSIONS } = require('./utils/constants.js');
 const { Server, OrderBoard, Operation } = require('./data/models.js');
 const Translate = require('./utils/translations.js');
+const { registerProcessAlerts, registerMongoAlerts, reportMongoStartupAttempt } = require('./utils/monitoring.js');
 
 const configureDns = () => {
 	try {
@@ -177,6 +178,7 @@ const connectToMongoWithRetry = async () => {
 				serverSelectionTimeoutMS: 15000,
 			});
 			console.log('Connected to MongoDB');
+			reportMongoStartupAttempt(attempt);
 			try {
 				await OrderBoard.syncIndexes();
 			}
@@ -197,6 +199,7 @@ const connectToMongoWithRetry = async () => {
 				`Failed to connect to MongoDB (attempt ${attempt}). Retrying in ${Math.floor(retryDelayMs / 1000)}s...`,
 				error.message,
 			);
+			reportMongoStartupAttempt(attempt, error);
 			await new Promise((resolve) => setTimeout(resolve, retryDelayMs));
 		}
 	}
@@ -205,6 +208,7 @@ const connectToMongoWithRetry = async () => {
 const startBot = async () => {
 	try {
 		await connectToMongoWithRetry();
+		registerMongoAlerts();
 		const servers = await Server.find();
 		servers.forEach((server) => {
 			client.traductions.set(server.guild_id, server.lang || 'en');
@@ -221,6 +225,7 @@ const startBot = async () => {
 const boot = async () => {
 	assertRequiredEnv();
 	configureDns();
+	registerProcessAlerts();
 	void registerSlashCommands();
 	await startBot();
 };

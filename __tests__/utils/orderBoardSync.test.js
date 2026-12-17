@@ -284,6 +284,54 @@ describe('orderBoardSync', () => {
 		errSpy.mockRestore();
 	});
 
+	describe('refreshOrderBoard skip reasons', () => {
+		const board = { _id: 'b9', guild_id: 'g1', channel_id: 'c9', name: 'OP', kind: 'prod', status: 'open', page: 0 };
+		let warn;
+
+		beforeEach(() => {
+			mockFindById.mockResolvedValue(board);
+			warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		});
+
+		afterEach(() => warn.mockRestore());
+
+		it('logs the Discord error code when the channel cannot be fetched', async () => {
+			const err = Object.assign(new Error('Missing Access'), { code: 50001 });
+			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockRejectedValue(err) } };
+
+			await expect(refreshOrderBoard(client, board)).resolves.toBe(false);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('channel c9 not fetchable (50001 Missing Access)'));
+		});
+
+		it('logs an error without code', async () => {
+			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockRejectedValue(new Error('boom')) } };
+
+			await expect(refreshOrderBoard(client, board)).resolves.toBe(false);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('not fetchable ( boom)'));
+		});
+
+		it('logs when the channel resolves to null', async () => {
+			const client = { traductions: new Map(), channels: { fetch: jest.fn().mockResolvedValue(null) } };
+
+			await expect(refreshOrderBoard(client, board)).resolves.toBe(false);
+			expect(warn).toHaveBeenCalledWith(expect.stringMatching(/channel c9 not fetchable$/));
+		});
+
+		it('logs when the channel is not text-based', async () => {
+			const channel = { id: 'c9', isTextBased: () => false };
+
+			await expect(refreshOrderBoard({ traductions: new Map() }, board, channel)).resolves.toBe(false);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('channel is not text-based'));
+		});
+
+		it('logs when the board is gone from the DB', async () => {
+			mockFindById.mockResolvedValue(null);
+
+			await expect(refreshOrderBoard({}, board)).resolves.toBe(false);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('board no longer in DB'));
+		});
+	});
+
 	it('refreshOrderBoard fetch le channel si omis', async () => {
 		const board = {
 			_id: 'b1',

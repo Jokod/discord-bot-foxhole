@@ -317,5 +317,10 @@ module.exports = {
 	NOTIFICATION_EXPIRING_IN_6H: 'через 6 ч',
 	NOTIFICATION_EXPIRING_IN_1H: 'через 1 ч',
 	NOTIFICATION_EXPIRING_IN_30M: 'через 30 мин',
-
+	ALERT_MONGO_UNREACHABLE: 'MongoDB недоступна (неудачных попыток: %attempts%)',
+	ALERT_MONGO_RECOVERED: 'Соединение с MongoDB восстановлено после %attempts% попыток',
+	ALERT_MONGO_DISCONNECTED: 'MongoDB отключена',
+	ALERT_MONGO_RECONNECTED: 'Соединение с MongoDB восстановлено',
+	ALERT_UNHANDLED_REJECTION: 'Необработанное отклонение промиса',
+	ALERT_UNCAUGHT_EXCEPTION: 'Необработанное исключение, бот завершает работу',
 };
