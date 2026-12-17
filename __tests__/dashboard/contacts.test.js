@@ -258,6 +258,58 @@ describe('dashboard contacts', () => {
 		);
 	});
 
+	it('loadContacts partage un seul calcul entre appels concurrents', async () => {
+		let release;
+		const gate = new Promise((resolve) => { release = resolve; });
+		const toArray = jest.fn(async () => {
+			await gate;
+			return [];
+		});
+		mongoose.connection.db.collection.mockImplementation(() => ({
+			find: () => ({ project: () => ({ toArray }) }),
+		}));
+
+		const first = loadContacts({ force: true });
+		const second = loadContacts({ force: true });
+		release();
+		const [a, b] = await Promise.all([first, second]);
+
+		expect(a).toBe(b);
+		// stats + servers + 4 owner collections: one sweep only
+		expect(toArray).toHaveBeenCalledTimes(6);
+
+		toArray.mockClear();
+		await loadContacts({ force: true });
+		expect(toArray).toHaveBeenCalledTimes(6);
+	});
+
+	it('loadContacts réussit même si le backfill owner_id échoue', async () => {
+		process.env.TOKEN = 'bot-token';
+		discordFetch.mockImplementation(async (url) => {
+			if (url.startsWith('/guilds/')) return { ok: true, data: { owner_id: 'fresh-owner' } };
+			return { ok: true, data: { id: 'fresh-owner', username: 'boss' } };
+		});
+		const errSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+		mongoose.connection.db.collection.mockImplementation((name) => {
+			if (name === 'stats') {
+				return {
+					find: () => ({
+						project: () => ({
+							toArray: async () => ([{ guild_id: 'g1', name: 'Alpha', owner_id: null }]),
+						}),
+					}),
+					updateOne: jest.fn().mockRejectedValue(new Error('mongo down')),
+				};
+			}
+			return { find: () => ({ project: () => ({ toArray: async () => ([]) }) }) };
+		});
+
+		const data = await loadContacts({ force: true });
+		expect(data.guilds[0].owner).toMatchObject({ user_id: 'fresh-owner' });
+		expect(errSpy).toHaveBeenCalledWith('[dashboard] contacts owner backfill failed', 'mongo down');
+		errSpy.mockRestore();
+	});
+
 	it('loadContacts warns on user HTTP errors, guild errors, and sorts creators/guilds', async () => {
 		process.env.TOKEN = 'bot-token';
 		discordFetch.mockImplementation(async (url) => {

@@ -146,6 +146,7 @@
 	"guilds.modalSubmitBroadcast": "Отправить / превью",
 	"drawer.actions": "Действия",
 	"GUILD_IDS_EMPTY": "Выберите хотя бы один сервер",
+	"GUILD_IDS_INVALID": "Недопустимый ID сервера",
 	"GUILD_IDS_MAX": "Слишком много серверов (макс. {max})",
 	"GUILD_MSG_EMPTY": "Пустое сообщение",
 	"GUILD_MSG_LONG": "Слишком длинное сообщение (макс. {max})",

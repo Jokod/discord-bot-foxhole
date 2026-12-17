@@ -120,7 +120,7 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 
 		if (rel.startsWith('swagger-ui/') && swaggerAssetsDir) {
 			const filePath = path.join(swaggerAssetsDir, rel.slice('swagger-ui/'.length));
-			if (filePath.startsWith(swaggerAssetsDir)) {
+			if (filePath.startsWith(swaggerAssetsDir + path.sep)) {
 				return sendFile(res, filePath, { cache: 'public, max-age=86400' });
 			}
 		}
@@ -142,7 +142,7 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 				return;
 			}
 			const filePath = path.join(materialIconsDir, name);
-			if (!filePath.startsWith(materialIconsDir)) {
+			if (!filePath.startsWith(materialIconsDir + path.sep)) {
 				res.writeHead(404, { 'Content-Type': 'text/plain' });
 				res.end('Not found');
 				return;
@@ -151,7 +151,7 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 		}
 
 		const filePath = path.join(assetsDir, rel);
-		if (!filePath.startsWith(assetsDir)) {
+		if (!filePath.startsWith(assetsDir + path.sep)) {
 			res.writeHead(404, { 'Content-Type': 'text/plain' });
 			res.end('Not found');
 			return;

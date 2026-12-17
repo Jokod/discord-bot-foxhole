@@ -25,6 +25,7 @@ const { getBlockedGuildDetails } = require('../../utils/blockedGuilds');
 const {
 	topEntries,
 	groupCount,
+	mergeGroups,
 	createLoadSummary,
 	MS,
 } = require('../../.dashboard/lib/summary');
@@ -46,6 +47,18 @@ describe('dashboard summary extras', () => {
 		expect(topEntries(null)).toEqual([]);
 	});
 
+	it('mergeGroups fusionne les clés vides sur un libellé et trie', () => {
+		const rows = [
+			{ _id: null, total: 2 },
+			{ _id: 'open', total: 3 },
+			{ _id: '', total: 4 },
+		];
+		expect(mergeGroups(rows, (row) => row._id || 'unknown')).toEqual([
+			{ name: 'unknown', total: 6 },
+			{ name: 'open', total: 3 },
+		]);
+	});
+
 	it('groupCount aggregates and sorts', () => {
 		expect(groupCount([{ status: 'open' }, { status: 'open' }, { status: 'closed' }], (d) => d.status))
 			.toEqual([
@@ -54,6 +67,35 @@ describe('dashboard summary extras', () => {
 			]);
 	});
 });
+
+// Emulate the Mongo `$group` stages of computeSummary on raw documents.
+const numeric = (v) => (typeof v === 'number' ? v : 0);
+
+function groupBy(docs, keyOf, seed, add) {
+	const groups = new Map();
+	for (const doc of docs) {
+		const _id = keyOf(doc);
+		const key = JSON.stringify(_id);
+		if (!groups.has(key)) groups.set(key, { _id, total: 0, ...seed() });
+		const group = groups.get(key);
+		group.total += 1;
+		add?.(group, doc);
+	}
+	return [...groups.values()];
+}
+
+const boardGroups = (docs) => groupBy(docs, (d) => ({ status: d.status, kind: d.kind }), () => ({}));
+const fieldGroups = (field, docs) => groupBy(docs, (d) => d[field] ?? null, () => ({}));
+const lineGroups = (docs) => groupBy(
+	docs,
+	(d) => d.priority ?? null,
+	() => ({ target: 0, current: 0, complete: 0 }),
+	(group, d) => {
+		group.target += numeric(d.target);
+		group.current += numeric(d.current);
+		if (numeric(d.target) > 0 && typeof d.current === 'number' && d.current >= d.target) group.complete += 1;
+	},
+);
 
 describe('createLoadSummary', () => {
 	const now = Date.now();
@@ -108,27 +150,19 @@ describe('createLoadSummary', () => {
 					{ guild_id: 'g1', lang: 'fr', camp: 'warden', logs: true },
 				])),
 			},
-			orderboards: {
-				find: jest.fn(() => makeCursor([
-					{ status: 'open', kind: 'regiment' },
-					{ status: 'closed', kind: 'coalition' },
-				])),
-			},
-			orderlines: {
-				find: jest.fn(() => makeCursor([
-					{ target: 10, current: 10, priority: 'high' },
-					{ target: 5, current: 1, priority: 'neutral' },
-				])),
-			},
+			orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([
+				{ status: 'open', kind: 'regiment' },
+				{ status: 'closed', kind: 'coalition' },
+			]))) },
+			orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([
+				{ target: 10, current: 10, priority: 'high' },
+				{ target: 5, current: 1, priority: 'neutral' },
+			]))) },
 			stockpiles: {
 				estimatedDocumentCount: jest.fn().mockResolvedValue(4),
 			},
-			operations: {
-				find: jest.fn(() => makeCursor([{ status: 'active' }])),
-			},
-			notificationsubscriptions: {
-				find: jest.fn(() => makeCursor([{ notification_type: 'ops' }])),
-			},
+			operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', [{ status: 'active' }]))) },
+			notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', [{ notification_type: 'ops' }]))) },
 			trackedmessages: {
 				estimatedDocumentCount: jest.fn().mockResolvedValue(9),
 			},
@@ -247,6 +281,7 @@ describe('createLoadSummary', () => {
 			if (name !== 'stats') {
 				return {
 					find: jest.fn(() => makeCursor([])),
+					aggregate: jest.fn(() => makeCursor([])),
 					estimatedDocumentCount: jest.fn().mockResolvedValue(0),
 				};
 			}
@@ -319,11 +354,11 @@ describe('createLoadSummary', () => {
 						{ guild_id: 'g2', lang: 'en', camp: 'colonial', logs: false },
 					])),
 				},
-				orderboards: { find: jest.fn(() => makeCursor([{ status: 'closed', kind: 'x' }])) },
-				orderlines: { find: jest.fn(() => makeCursor([{ target: 0, current: 0, priority: 'low' }])) },
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([{ status: 'closed', kind: 'x' }]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([{ target: 0, current: 0, priority: 'low' }]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -371,22 +406,16 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([{ _id: 'help', total: 1 }])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: {
-					find: jest.fn(() => makeCursor([
-						{ status: null, kind: null },
-					])),
-				},
-				orderlines: {
-					find: jest.fn(() => makeCursor([
-						{ target: 2, current: 2 },
-						{ target: 1, current: 0, priority: 'high' },
-					])),
-				},
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([
+					{ status: null, kind: null },
+				]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([
+					{ target: 2, current: 2 },
+					{ target: 1, current: 0, priority: 'high' },
+				]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(1) },
-				operations: { find: jest.fn(() => makeCursor([{ status: null }])) },
-				notificationsubscriptions: {
-					find: jest.fn(() => makeCursor([{ notification_type: null }])),
-				},
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', [{ status: null }]))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', [{ notification_type: null }]))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -431,11 +460,11 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: { find: jest.fn(() => makeCursor([])) },
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -456,15 +485,13 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: {
-					find: jest.fn(() => makeCursor([
-						{ target: null, current: null, priority: null },
-					])),
-				},
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([
+					{ target: null, current: null, priority: null },
+				]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -489,15 +516,13 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: {
-					find: jest.fn(() => makeCursor([
-						{ target: 2, current: 1, priority: null },
-					])),
-				},
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([
+					{ target: 2, current: 1, priority: null },
+				]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -518,16 +543,14 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: {
-					find: jest.fn(() => makeCursor([
-						{ target: 2, current: 2, priority: 'high' },
-						{ target: 1, current: 0, priority: 'high' },
-					])),
-				},
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([
+					{ target: 2, current: 2, priority: 'high' },
+					{ target: 1, current: 0, priority: 'high' },
+				]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -549,16 +572,14 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: {
-					find: jest.fn(() => makeCursor([
-						{ target: 0, current: 5 },
-						{ target: 3, current: 1, priority: null },
-					])),
-				},
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([
+					{ target: 0, current: 5 },
+					{ target: 3, current: 1, priority: null },
+				]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -583,11 +604,11 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: { find: jest.fn(() => makeCursor([])) },
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -616,11 +637,11 @@ describe('createLoadSummary', () => {
 						{ guild_id: 'g1', logs: true },
 					])),
 				},
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: { find: jest.fn(() => makeCursor([])) },
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];
@@ -644,11 +665,11 @@ describe('createLoadSummary', () => {
 					aggregate: jest.fn(() => makeCursor([])),
 				},
 				servers: { find: jest.fn(() => makeCursor([])) },
-				orderboards: { find: jest.fn(() => makeCursor([])) },
-				orderlines: { find: jest.fn(() => makeCursor([])) },
+				orderboards: { aggregate: jest.fn(() => makeCursor(boardGroups([]))) },
+				orderlines: { aggregate: jest.fn(() => makeCursor(lineGroups([]))) },
 				stockpiles: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
-				operations: { find: jest.fn(() => makeCursor([])) },
-				notificationsubscriptions: { find: jest.fn(() => makeCursor([])) },
+				operations: { aggregate: jest.fn(() => makeCursor(fieldGroups('status', []))) },
+				notificationsubscriptions: { aggregate: jest.fn(() => makeCursor(fieldGroups('notification_type', []))) },
 				trackedmessages: { estimatedDocumentCount: jest.fn().mockResolvedValue(0) },
 			};
 			return collections[name];

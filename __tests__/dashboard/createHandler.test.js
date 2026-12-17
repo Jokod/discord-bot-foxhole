@@ -48,6 +48,7 @@ const {
 	createRequestHandler,
 	parseQuery,
 	isSpaDocumentRequest,
+	FORCE_COOLDOWN_MS,
 } = require('../../.dashboard/lib/createHandler');
 
 function mockRes() {
@@ -516,6 +517,42 @@ describe('dashboard createHandler', () => {
 				githubUrl: 'https://github.com/Jokod/discord-bot-foxhole',
 			});
 			expect(jsonBody(res)).toMatchObject({ updateAvailable: true, latest: '1.0.8' });
+		});
+
+		it('force=1 est ignoré pendant le cooldown (summary et contacts), puis ré-autorisé', async () => {
+			let clock = 1_000_000;
+			const gated = createRequestHandler({
+				auth, sendJson, readJsonBody, sendUnauthorized, sendHtml, sendAsset,
+				loadSummary, loadContacts, loadMaterials, guildActions, authPayload,
+				publicLinks: () => ({ discord: null, github: null }),
+				faviconPath: '/tmp/favicon.ico',
+				i18nDir,
+				i18nFiles: new Set(['en.json', 'fr.json']),
+				fsApi,
+				now: () => clock,
+			});
+			auth.requireSession.mockReturnValue({ username: 'admin', isDefault: false });
+
+			loadSummary.mockClear();
+			loadContacts.mockClear();
+			await gated({ method: 'GET', url: '/api/summary?force=1' }, mockRes());
+			await gated({ method: 'GET', url: '/api/summary?force=1' }, mockRes());
+			await gated({ method: 'GET', url: '/api/contacts?force=1' }, mockRes());
+			await gated({ method: 'GET', url: '/api/contacts?force=1' }, mockRes());
+			expect(loadSummary.mock.calls).toEqual([[{ force: true }], [{ force: false }]]);
+			expect(loadContacts.mock.calls).toEqual([[{ force: true }], [{ force: false }]]);
+
+			clock += FORCE_COOLDOWN_MS;
+			await gated({ method: 'GET', url: '/api/summary?force=1' }, mockRes());
+			expect(loadSummary).toHaveBeenLastCalledWith({ force: true });
+		});
+
+		it('force doit valoir exactement 1 (pas de sous-chaîne)', async () => {
+			auth.requireSession.mockReturnValue({ username: 'admin', isDefault: false });
+			loadContacts.mockClear();
+			await handler({ method: 'GET', url: '/api/contacts?xforce=1' }, mockRes());
+			await handler({ method: 'GET', url: '/api/contacts?force=10' }, mockRes());
+			expect(loadContacts.mock.calls).toEqual([[{ force: false }], [{ force: false }]]);
 		});
 
 		it('GET /api/contacts sans url query utilise force false', async () => {

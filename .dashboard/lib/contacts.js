@@ -48,11 +48,21 @@ function recencyMs(g) {
 	return 0;
 }
 
+let inflight = null;
+
+/** Cached loader; concurrent callers share one Discord sweep. */
 async function loadContacts({ force = false } = {}) {
 	if (!force && contactsCache.data && (Date.now() - contactsCache.at) < CONTACTS_TTL_MS) {
 		return contactsCache.data;
 	}
+	if (inflight) return inflight;
+	inflight = computeContacts().finally(() => {
+		inflight = null;
+	});
+	return inflight;
+}
 
+async function computeContacts() {
 	const db = mongoose.connection.db;
 	const [allStats, servers, stockpiles, operations, orderboards, orderlines] = await Promise.all([
 		db.collection('stats').find({}).project({
@@ -167,12 +177,18 @@ async function loadContacts({ force = false } = {}) {
 	guildsOut.push(...built);
 
 	if (ownerBackfill.length) {
-		await Promise.all(ownerBackfill.map((row) =>
-			db.collection('stats').updateOne(
-				{ guild_id: row.guild_id },
-				{ $set: { owner_id: row.owner_id } },
-			),
-		));
+		// Best effort: a failed backfill must not break the whole contacts response.
+		try {
+			await Promise.all(ownerBackfill.map((row) =>
+				db.collection('stats').updateOne(
+					{ guild_id: row.guild_id },
+					{ $set: { owner_id: row.owner_id } },
+				),
+			));
+		}
+		catch (err) {
+			console.error('[dashboard] contacts owner backfill failed', err.message);
+		}
 	}
 
 	guildsOut.sort((a, b) => {
@@ -245,6 +261,7 @@ async function loadContacts({ force = false } = {}) {
 function resetContactsCacheForTests() {
 	contactsCache.at = 0;
 	contactsCache.data = null;
+	inflight = null;
 }
 
 module.exports = {

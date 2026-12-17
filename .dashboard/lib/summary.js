@@ -67,6 +67,23 @@ function groupCount(docs, keyFn) {
 		.sort((a, b) => b.total - a.total);
 }
 
+/**
+ * Merge `{ name, total }` rows coming from a Mongo `$group`, folding several raw keys
+ * onto one label (e.g. missing and empty status → 'unknown') and sorting by total.
+ */
+function mergeGroups(rows, labelFn) {
+	const map = new Map();
+	for (const row of rows) {
+		const label = labelFn(row);
+		map.set(label, (map.get(label) || 0) + row.total);
+	}
+	return [...map.entries()]
+		.map(([name, total]) => ({ name, total }))
+		.sort((a, b) => b.total - a.total);
+}
+
+const sumTotals = (rows) => rows.reduce((n, row) => n + row.total, 0);
+
 const DEFAULT_SUMMARY_TTL_MS = 10_000;
 
 function summaryTtlMs(env = process.env) {
@@ -107,11 +124,11 @@ function createLoadSummary(envPath, { now: nowFn = Date.now } = {}) {
 			servers,
 			commandTotals,
 			lastUsedByCommand,
-			orderboards,
-			orderlines,
+			boardGroups,
+			lineGroups,
 			stockpileCount,
-			operations,
-			notifications,
+			operationGroups,
+			notificationGroups,
 			trackedCount,
 		] = await Promise.all([
 			statsCol.find({}).project({
@@ -152,11 +169,28 @@ function createLoadSummary(envPath, { now: nowFn = Date.now } = {}) {
 				{ $unwind: '$items' },
 				{ $group: { _id: '$items.k', last_used: { $max: '$items.v' } } },
 			]).toArray(),
-			orderboardsCol.find({}).project({ status: 1, kind: 1 }).toArray(),
-			orderlinesCol.find({}).project({ target: 1, current: 1, priority: 1 }).toArray(),
+			// Counted by Mongo: these collections can be large, only the groups are needed.
+			orderboardsCol.aggregate([
+				{ $group: { _id: { status: '$status', kind: '$kind' }, total: { $sum: 1 } } },
+			]).toArray(),
+			orderlinesCol.aggregate([
+				{
+					$group: {
+						_id: '$priority',
+						total: { $sum: 1 },
+						target: { $sum: '$target' },
+						current: { $sum: '$current' },
+						complete: {
+							$sum: {
+								$cond: [{ $and: [{ $gt: ['$target', 0] }, { $gte: ['$current', '$target'] }] }, 1, 0],
+							},
+						},
+					},
+				},
+			]).toArray(),
 			stockpilesCol.estimatedDocumentCount(),
-			operationsCol.find({}).project({ status: 1 }).toArray(),
-			notifCol.find({}).project({ notification_type: 1 }).toArray(),
+			operationsCol.aggregate([{ $group: { _id: '$status', total: { $sum: 1 } } }]).toArray(),
+			notifCol.aggregate([{ $group: { _id: '$notification_type', total: { $sum: 1 } } }]).toArray(),
 			trackedCol.estimatedDocumentCount(),
 		]);
 
@@ -268,20 +302,21 @@ function createLoadSummary(envPath, { now: nowFn = Date.now } = {}) {
 			.sort((a, b) => new Date(b.left_at) - new Date(a.left_at))
 			.slice(0, 25);
 
-		const lineProgress = orderlines.reduce(
-			(acc, line) => {
-				const target = line.target || 0;
-				const current = line.current || 0;
-				const priority = line.priority || 'neutral';
-				acc.target += target;
-				acc.current += current;
-				acc.by_priority[priority] = (acc.by_priority[priority] || 0) + 1;
-				const done = target > 0 && current >= target;
-				if (done) acc.complete += 1;
-				return acc;
-			},
-			{ current: 0, target: 0, complete: 0, by_priority: {} },
-		);
+		const orderboardsTotal = sumTotals(boardGroups);
+		const orderboardsOpen = sumTotals(boardGroups.filter((row) => row._id.status === 'open'));
+		const orderlinesTotal = sumTotals(lineGroups);
+		const operationsTotal = sumTotals(operationGroups);
+		const notificationsTotal = sumTotals(notificationGroups);
+
+		const linePriorities = new Map();
+		const lineProgress = { current: 0, target: 0, complete: 0 };
+		for (const row of lineGroups) {
+			lineProgress.current += row.current || 0;
+			lineProgress.target += row.target || 0;
+			lineProgress.complete += row.complete || 0;
+			const priority = row._id || 'neutral';
+			linePriorities.set(priority, (linePriorities.get(priority) || 0) + row.total);
+		}
 
 		let war = { available: false };
 		try {
@@ -338,12 +373,12 @@ function createLoadSummary(envPath, { now: nowFn = Date.now } = {}) {
 				avg_members: active.length
 					? Math.round(membersActive / active.length)
 					: 0,
-				orderboards: orderboards.length,
-				orderboards_open: orderboards.filter((b) => b.status === 'open').length,
-				orderlines: orderlines.length,
+				orderboards: orderboardsTotal,
+				orderboards_open: orderboardsOpen,
+				orderlines: orderlinesTotal,
 				stockpiles: stockpileCount,
-				operations_docs: operations.length,
-				notifications: notifications.length,
+				operations_docs: operationsTotal,
+				notifications: notificationsTotal,
 				tracked_messages: trackedCount,
 			},
 			commands,
@@ -363,22 +398,22 @@ function createLoadSummary(envPath, { now: nowFn = Date.now } = {}) {
 				distribution: Object.entries(memberCounts).map(([name, total]) => ({ name, total })),
 			},
 			product: {
-				orderboards_by_status: groupCount(orderboards, (b) => b.status || 'unknown'),
-				orderboards_by_kind: groupCount(orderboards, (b) => b.kind || 'unknown'),
-				orderlines_by_priority: Object.entries(lineProgress.by_priority)
+				orderboards_by_status: mergeGroups(boardGroups, (row) => row._id.status || 'unknown'),
+				orderboards_by_kind: mergeGroups(boardGroups, (row) => row._id.kind || 'unknown'),
+				orderlines_by_priority: [...linePriorities.entries()]
 					.map(([name, total]) => ({ name, total }))
 					.sort((a, b) => b.total - a.total),
 				orderline_progress: {
 					current: lineProgress.current,
 					target: lineProgress.target,
 					complete: lineProgress.complete,
-					total: orderlines.length,
+					total: orderlinesTotal,
 					pct: lineProgress.target
 						? Math.round((lineProgress.current / lineProgress.target) * 1000) / 10
 						: 0,
 				},
-				operations_by_status: groupCount(operations, (o) => o.status || 'unknown'),
-				notifications_by_type: groupCount(notifications, (n) => n.notification_type || 'unknown'),
+				operations_by_status: mergeGroups(operationGroups, (row) => row._id || 'unknown'),
+				notifications_by_type: mergeGroups(notificationGroups, (row) => row._id || 'unknown'),
 				servers_by_lang: groupCount(servers, (s) => s.lang || 'unknown'),
 				servers_by_camp: groupCount(servers, (s) => s.camp || 'unknown'),
 				servers_logs_enabled: servers.filter((s) => s.logs).length,
@@ -434,5 +469,6 @@ module.exports = {
 	activityBucket,
 	topEntries,
 	groupCount,
+	mergeGroups,
 	createLoadSummary,
 };

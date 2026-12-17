@@ -146,6 +146,7 @@
 	"guilds.modalSubmitBroadcast": "发送 / 预览",
 	"drawer.actions": "操作",
 	"GUILD_IDS_EMPTY": "请至少选择一个服务器",
+	"GUILD_IDS_INVALID": "服务器 ID 无效",
 	"GUILD_IDS_MAX": "服务器过多（最多 {max}）",
 	"GUILD_MSG_EMPTY": "消息为空",
 	"GUILD_MSG_LONG": "消息过长（最多 {max}）",

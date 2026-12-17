@@ -22,7 +22,10 @@ const {
 const MAX_GUILDS_PER_REQUEST = 50;
 const MAX_MESSAGE_LENGTH = 2000;
 
+const GUILD_ID_RE = /^\d{17,20}$/;
+
 /**
+ * Trim, dedupe and validate guild ids (Discord snowflakes only: they end up in REST paths and Mongo).
  * @param {unknown} ids
  * @returns {string[]}
  */
@@ -33,6 +36,12 @@ function normalizeGuildIds(ids) {
 	for (const raw of ids) {
 		const id = String(raw || '').trim();
 		if (!id || seen.has(id)) continue;
+		if (!GUILD_ID_RE.test(id)) {
+			const err = new Error('Invalid guild id');
+			err.status = 400;
+			err.code = 'GUILD_IDS_INVALID';
+			throw err;
+		}
 		seen.add(id);
 		out.push(id);
 	}

@@ -78,6 +78,23 @@ function parseQuery(rawUrl) {
 	return out;
 }
 
+const FORCE_COOLDOWN_MS = 30_000;
+
+/**
+ * `?force=1` bypasses a cache and hits Mongo / Discord again. Honour it at most once per
+ * cooldown window; calls inside the window silently fall back to the cached result.
+ */
+function createForceGate(nowFn, cooldownMs = FORCE_COOLDOWN_MS) {
+	let lastAt = -Infinity;
+	return function allowForce(requested) {
+		if (!requested) return false;
+		const now = nowFn();
+		if (now - lastAt < cooldownMs) return false;
+		lastAt = now;
+		return true;
+	};
+}
+
 function sendPublicJson(sendJson, res, status, body) {
 	return sendJson(res, status, body, publicJsonHeaders());
 }
@@ -114,7 +131,11 @@ function createRequestHandler(deps) {
 		swaggerHtmlPath,
 		env = process.env,
 		getVersionStatus: getVersionStatusFn = getVersionStatus,
+		now: nowFn = Date.now,
 	} = deps;
+
+	const allowSummaryForce = createForceGate(nowFn);
+	const allowContactsForce = createForceGate(nowFn);
 
 	return async function requestHandler(req, res) {
 		const method = req.method || 'GET';
@@ -180,7 +201,7 @@ function createRequestHandler(deps) {
 				return;
 			}
 			const filePath = path.join(i18nDir, name);
-			if (!filePath.startsWith(i18nDir) || !fsApi.existsSync(filePath)) {
+			if (!filePath.startsWith(i18nDir + path.sep) || !fsApi.existsSync(filePath)) {
 				res.writeHead(404, { 'Content-Type': 'text/plain', 'X-Content-Type-Options': 'nosniff' });
 				res.end('Not found');
 				return;
@@ -274,13 +295,13 @@ function createRequestHandler(deps) {
 		}
 
 		if (urlPath === '/api/summary' && method === 'GET') {
-			const summary = await loadSummary({ force: parseQuery(rawUrl).force === '1' });
+			const summary = await loadSummary({ force: allowSummaryForce(parseQuery(rawUrl).force === '1') });
 			const payload = await authPayload(session);
 			// Copy: `summary` is the shared cached object (also read by the public API).
 			return sendJson(res, 200, { ...summary, session: payload.session });
 		}
 		if (urlPath === '/api/contacts' && method === 'GET') {
-			const force = rawUrl.includes('force=1');
+			const force = allowContactsForce(parseQuery(rawUrl).force === '1');
 			return sendJson(res, 200, await loadContacts({ force }));
 		}
 		if (urlPath.startsWith('/api/avatar/') && method === 'GET') {
@@ -398,5 +419,7 @@ module.exports = {
 	createAuthPayload,
 	createRequestHandler,
 	parseQuery,
+	createForceGate,
+	FORCE_COOLDOWN_MS,
 	isSpaDocumentRequest,
 };

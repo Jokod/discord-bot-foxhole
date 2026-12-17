@@ -146,6 +146,7 @@
 	"guilds.modalSubmitBroadcast": "Send / preview",
 	"drawer.actions": "Actions",
 	"GUILD_IDS_EMPTY": "Select at least one server",
+	"GUILD_IDS_INVALID": "Invalid server id",
 	"GUILD_IDS_MAX": "Too many servers (max {max})",
 	"GUILD_MSG_EMPTY": "Message is empty",
 	"GUILD_MSG_LONG": "Message too long (max {max})",
