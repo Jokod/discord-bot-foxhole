@@ -24,6 +24,7 @@ async function isOrderLogsEnabled(guildId) {
  * @param {Translate} translations
  */
 async function createLogThread(channel, board, translations) {
+	if (!channel?.threads?.create) return null;
 	if (!(await isOrderLogsEnabled(board.guild_id))) return null;
 
 	const name = translations.translate('ORDER_LOG_THREAD', { name: board.name }).slice(0, 100);
