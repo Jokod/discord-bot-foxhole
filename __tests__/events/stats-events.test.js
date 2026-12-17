@@ -41,6 +41,8 @@ jest.mock('../../utils/translations.js', () => {
 	return fn;
 });
 
+const { v2Text } = require('../../utils/componentsV2.js');
+
 describe('Stats events', () => {
 	describe('slashCreate – stats update on command', () => {
 		beforeEach(() => {
@@ -176,10 +178,7 @@ describe('Stats events', () => {
 			};
 
 			await slashCreate.execute(interaction);
-			expect(interaction.reply).toHaveBeenCalledWith({
-				content: 'SERVER_IS_NOT_INIT',
-				flags: 64,
-			});
+			expect(interaction.reply).toHaveBeenCalledWith(v2Text('SERVER_IS_NOT_INIT', { ephemeral: true }));
 		});
 
 		it('should editReply COMMAND_EXECUTE_ERROR when command throws after defer', async () => {
@@ -209,9 +208,7 @@ describe('Stats events', () => {
 
 			await slashCreate.execute(interaction);
 
-			expect(editReply).toHaveBeenCalledWith({
-				content: 'COMMAND_EXECUTE_ERROR',
-			});
+			expect(editReply).toHaveBeenCalledWith(v2Text('COMMAND_EXECUTE_ERROR'));
 			consoleSpy.mockRestore();
 		});
 
@@ -244,9 +241,7 @@ describe('Stats events', () => {
 
 			await slashCreate.execute(interaction);
 
-			expect(editReply).toHaveBeenCalledWith({
-				content: 'BOT_MISSING_CHANNEL_ACCESS',
-			});
+			expect(editReply).toHaveBeenCalledWith(v2Text('BOT_MISSING_CHANNEL_ACCESS'));
 			expect(errorSpy).not.toHaveBeenCalled();
 			warnSpy.mockRestore();
 			errorSpy.mockRestore();
@@ -278,10 +273,7 @@ describe('Stats events', () => {
 
 			await slashCreate.execute(interaction);
 
-			expect(reply).toHaveBeenCalledWith({
-				content: 'COMMAND_EXECUTE_ERROR',
-				flags: 64,
-			});
+			expect(reply).toHaveBeenCalledWith(v2Text('COMMAND_EXECUTE_ERROR', { ephemeral: true }));
 			consoleSpy.mockRestore();
 		});
 
@@ -815,7 +807,7 @@ describe('Stats events', () => {
 			consoleSpy.mockRestore();
 		});
 
-		it('should log the guild id when leaving a nameless blocked guild fails on ready', async () => {
+		it('should log leave failure with guild id when name is missing on ready', async () => {
 			jest.resetModules();
 			const { Stats, Server, OrderLine, OrderBoard, Operation, NotificationSubscription, TrackedMessage, Stockpile } = require('../../data/models.js');
 			Stats.findOneAndUpdate = mockStatsFindOneAndUpdate;
@@ -836,6 +828,7 @@ describe('Stats events', () => {
 					cache: new Map([
 						['guild-a', {
 							id: 'guild-a',
+							name: null,
 							createdAt: new Date(),
 							memberCount: 1,
 							members: { me: null },
