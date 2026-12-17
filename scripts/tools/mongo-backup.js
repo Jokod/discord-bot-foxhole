@@ -11,6 +11,7 @@
  */
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -39,6 +40,18 @@ function run(cmd, args, opts = {}) {
 	const r = spawnSync(cmd, args, { stdio: 'inherit', ...opts });
 	if (r.error) die(r.error.message);
 	process.exit(r.status == null ? 1 : r.status);
+}
+
+/**
+ * The URI carries credentials: keep it out of argv (visible in `ps` and `docker inspect`)
+ * by handing it to the tools through a 0600 config file.
+ */
+function writeUriConfig() {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'foxbot-mongo-'));
+	const file = path.join(dir, 'tools.yaml');
+	fs.writeFileSync(file, `uri: ${JSON.stringify(url)}\n`, { mode: 0o600 });
+	process.on('exit', () => fs.rmSync(dir, { recursive: true, force: true }));
+	return file;
 }
 
 function toolRunner(tool) {
@@ -92,12 +105,12 @@ function cmdDump() {
 
 	const tools = toolRunner('mongodump');
 	if (tools.mode === 'local') {
-		tools.run([`--uri=${url}`, `--db=${db}`, `--out=${out}`]);
+		tools.run([`--config=${writeUriConfig()}`, `--db=${db}`, `--out=${out}`]);
 		return;
 	}
 	tools.run(
-		[`--uri=${url}`, `--db=${db}`, '--out=/dump'],
-		[[out, '/dump']],
+		['--config=/tools.yaml', `--db=${db}`, '--out=/dump'],
+		[[out, '/dump'], [writeUriConfig(), '/tools.yaml:ro']],
 	);
 }
 
@@ -109,12 +122,12 @@ function cmdRestore() {
 
 	const tools = toolRunner('mongorestore');
 	if (tools.mode === 'local') {
-		tools.run([`--uri=${url}`, `--db=${db}`, '--drop', dataDir]);
+		tools.run([`--config=${writeUriConfig()}`, `--db=${db}`, '--drop', dataDir]);
 		return;
 	}
 	tools.run(
-		[`--uri=${url}`, `--db=${db}`, '--drop', '/dump'],
-		[[dataDir, '/dump']],
+		['--config=/tools.yaml', `--db=${db}`, '--drop', '/dump'],
+		[[dataDir, '/dump'], [writeUriConfig(), '/tools.yaml:ro']],
 	);
 }
 

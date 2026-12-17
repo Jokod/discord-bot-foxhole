@@ -83,7 +83,7 @@ async function leaveGuildRest(guildId) {
 async function sendChannelMessage(channelId, content) {
 	return discordFetch(`/channels/${channelId}/messages`, {
 		method: 'POST',
-		body: { content },
+		body: { content, allowed_mentions: { parse: [] } },
 	});
 }
 

@@ -389,6 +389,13 @@ describe('apiTokens', () => {
 			expect(col.updateMany).toHaveBeenCalled();
 		});
 
+		it('checkCreateRateLimit utilise une clé globale par défaut', () => {
+			for (let i = 0; i < tokens.MAX_CREATES_PER_HOUR; i += 1) {
+				tokens.checkCreateRateLimit();
+			}
+			expect(() => tokens.checkCreateRateLimit()).toThrow(/rate limit/);
+		});
+
 		it('checkCreateRateLimit limite les créations', () => {
 			for (let i = 0; i < tokens.MAX_CREATES_PER_HOUR; i++) {
 				tokens.checkCreateRateLimit('sess');

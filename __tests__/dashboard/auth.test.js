@@ -19,6 +19,7 @@ const mongoose = require('../../.dashboard/lib/db');
 const {
 	hashPassword,
 	verifyPassword,
+	verifyPasswordAsync,
 	PASSWORD_MIN,
 	COOKIE_NAME,
 	SESSION_TTL_MS,
@@ -43,6 +44,9 @@ const {
 	clearSessionCookie,
 	requireSession,
 	resetLoginAttemptsForTests,
+	checkLoginRateLimit,
+	isPrivateAddress,
+	defaultLoginAllowed,
 	DEFAULT_USERNAME,
 } = require('../../.dashboard/lib/auth');
 
@@ -617,5 +621,140 @@ describe('dashboard auth', () => {
 		});
 		expect(session.username).toBe('ops');
 		expect(requireSession({ headers: {} })).toBeNull();
+	});
+
+	it('ensureDefaultAdmin seeds DASHBOARD_ADMIN_PASSWORD as a non-default account', async () => {
+		process.env.DASHBOARD_ADMIN_PASSWORD = 'seed-password-12';
+		try {
+			const doc = await ensureDefaultAdmin();
+			expect(doc.isDefault).toBe(false);
+			expect(verifyPassword('seed-password-12', doc.salt, doc.hash)).toBe(true);
+			expect(verifyPassword('admin', doc.salt, doc.hash)).toBe(false);
+		}
+		finally {
+			delete process.env.DASHBOARD_ADMIN_PASSWORD;
+		}
+	});
+
+	it('ensureDefaultAdmin rejects a weak DASHBOARD_ADMIN_PASSWORD', async () => {
+		process.env.DASHBOARD_ADMIN_PASSWORD = 'short';
+		try {
+			await expect(ensureDefaultAdmin()).rejects.toMatchObject({ code: 'AUTH_PASS_SHORT' });
+			expect(col.insertOne).not.toHaveBeenCalled();
+		}
+		finally {
+			delete process.env.DASHBOARD_ADMIN_PASSWORD;
+		}
+	});
+
+	it('verifyPasswordAsync matches verifyPassword and fails closed', async () => {
+		const { salt, hash } = hashPassword('secret-ok-12');
+		await expect(verifyPasswordAsync('secret-ok-12', salt, hash)).resolves.toBe(true);
+		await expect(verifyPasswordAsync('nope', salt, hash)).resolves.toBe(false);
+		await expect(verifyPasswordAsync('secret-ok-12', salt, hash.slice(2))).resolves.toBe(false);
+		await expect(verifyPasswordAsync('x', 'salt', 'zz')).resolves.toBe(false);
+		const spy = jest.spyOn(crypto, 'scrypt').mockImplementation((_p, _s, _l, _o, cb) => cb(new Error('fail')));
+		await expect(verifyPasswordAsync('secret-ok-12', salt, hash)).resolves.toBe(false);
+		spy.mockRestore();
+	});
+
+	it('prunes expired login buckets once the map grows', () => {
+		const now = jest.spyOn(Date, 'now');
+		now.mockReturnValue(1_000_000);
+		const req = (ip) => ({ headers: {}, socket: { remoteAddress: ip } });
+		for (let i = 0; i < 300; i += 1) checkLoginRateLimit(req(`10.0.${Math.floor(i / 250)}.${i % 250}`));
+		// All buckets are expired: the next check drops them and starts fresh.
+		now.mockReturnValue(1_000_000 + 16 * 60 * 1000);
+		checkLoginRateLimit(req('9.9.9.9'));
+		for (let i = 0; i < 8; i += 1) checkLoginRateLimit(req('10.0.0.1'));
+		expect(() => checkLoginRateLimit(req('10.0.0.1'))).toThrow(/Too many/);
+		now.mockRestore();
+	});
+
+	it('caps the number of live sessions', () => {
+		const first = createSession({ username: 'a', isDefault: false });
+		for (let i = 0; i < 60; i += 1) createSession({ username: 'b', isDefault: false });
+		expect(getSession(first)).toBeNull();
+		expect(activeSessionCount()).toBeLessThanOrEqual(50);
+	});
+
+	it('does not extend a session past its absolute max age', () => {
+		const now = jest.spyOn(Date, 'now');
+		now.mockReturnValue(1_000_000);
+		const sid = createSession({ username: 'a', isDefault: false });
+		const sevenDays = 7 * 24 * 60 * 60 * 1000;
+		// Stay active: touch the session every 10h so the sliding TTL never lapses.
+		for (let t = 10 * 3600 * 1000; t < sevenDays - 3600 * 1000; t += 10 * 3600 * 1000) {
+			now.mockReturnValue(1_000_000 + t);
+			expect(getSession(sid)).not.toBeNull();
+		}
+		now.mockReturnValue(1_000_000 + sevenDays - 60_000);
+		expect(getSession(sid).expiresAt).toBe(1_000_000 + sevenDays);
+		now.mockReturnValue(1_000_000 + sevenDays + 1);
+		expect(getSession(sid)).toBeNull();
+		now.mockRestore();
+	});
+
+	it('isPrivateAddress covers loopback, RFC 1918, link-local and IPv6 local ranges', () => {
+		for (const ok of ['127.0.0.1', '::1', '::ffff:10.1.2.3', '10.0.0.1', '172.16.0.1', '172.31.255.1',
+			'192.168.1.9', '169.254.1.1', 'fd12:3456::1', 'FC00::1', 'fe80::1']) {
+			expect(isPrivateAddress(ok)).toBe(true);
+		}
+		for (const bad of ['8.8.8.8', '172.15.0.1', '172.32.0.1', '192.169.0.1', '2001:db8::1', 'unknown', '', null]) {
+			expect(isPrivateAddress(bad)).toBe(false);
+		}
+	});
+
+	it('defaultLoginAllowed: private clients only, never behind an untrusted public origin', () => {
+		const local = { headers: {}, socket: { remoteAddress: '172.18.0.1' } };
+		const remote = { headers: {}, socket: { remoteAddress: '203.0.113.7' } };
+		expect(defaultLoginAllowed(local, {})).toBe(true);
+		expect(defaultLoginAllowed(remote, {})).toBe(false);
+		const proxied = { DASHBOARD_PUBLIC_ORIGIN: 'https://stats.example.com' };
+		expect(defaultLoginAllowed(local, proxied)).toBe(false);
+		process.env.DASHBOARD_TRUST_PROXY = '1';
+		const viaProxy = (xff) => ({ headers: { 'x-forwarded-for': xff }, socket: { remoteAddress: '127.0.0.1' } });
+		expect(defaultLoginAllowed(viaProxy('192.168.1.20'), { ...proxied, DASHBOARD_TRUST_PROXY: '1' })).toBe(true);
+		expect(defaultLoginAllowed(viaProxy('203.0.113.7'), { ...proxied, DASHBOARD_TRUST_PROXY: '1' })).toBe(false);
+	});
+
+	it('validateLogin refuses the default admin account from a public address', async () => {
+		await ensureDefaultAdmin();
+		const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		const remote = { headers: {}, socket: { remoteAddress: '203.0.113.7' } };
+		expect(await validateLogin('admin', 'admin', remote)).toBeNull();
+		expect(warn).toHaveBeenCalledWith(expect.stringContaining('default admin login refused'));
+		const local = { headers: {}, socket: { remoteAddress: '127.0.0.1' } };
+		expect(await validateLogin('admin', 'admin', local)).not.toBeNull();
+		warn.mockRestore();
+	});
+
+	it('validateLogin accepts a non-default account from a public address', async () => {
+		await ensureDefaultAdmin();
+		store = { ...store, ...hashPassword('long-enough-pw'), isDefault: false };
+		const remote = { headers: {}, socket: { remoteAddress: '203.0.113.7' } };
+		expect(await validateLogin('admin', 'long-enough-pw', remote)).not.toBeNull();
+	});
+
+	it('locks every client out once failed logins pile up across many addresses', async () => {
+		await ensureDefaultAdmin();
+		store = { ...store, ...hashPassword('long-enough-pw'), isDefault: false };
+		for (let i = 0; i < 50; i += 1) {
+			const req = { headers: {}, socket: { remoteAddress: `198.51.100.${i}` } };
+			expect(await validateLogin('admin', 'wrong', req)).toBeNull();
+		}
+		const fresh = { headers: {}, socket: { remoteAddress: '198.51.100.200' } };
+		await expect(validateLogin('admin', 'long-enough-pw', fresh)).rejects.toMatchObject({ code: 'AUTH_RATE_LIMIT' });
+		resetLoginAttemptsForTests();
+		expect(await validateLogin('admin', 'long-enough-pw', fresh)).not.toBeNull();
+	});
+
+	it('assertSameOrigin requires Origin when a trusted proxy forwards a public client', () => {
+		process.env.DASHBOARD_TRUST_PROXY = '1';
+		const req = {
+			headers: { host: 'stats.example.com', 'x-forwarded-for': '203.0.113.7' },
+			socket: { remoteAddress: '127.0.0.1' },
+		};
+		expect(() => assertSameOrigin(req)).toThrow(/Origin required/);
 	});
 });

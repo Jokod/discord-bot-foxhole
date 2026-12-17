@@ -44,7 +44,7 @@ Scopes on the token must match the route. Token records are stored in MongoDB (`
 
 - **60 requests / 15 min / IP / route** — applied **before** the token is checked
 - **120 requests / 15 min / JWT (`jti`) / route**
-- Token creation: **5 / hour / session**, max **10 active tokens**
+- Token creation: **5 / hour** (global, single admin account), max **10 active tokens**
 
 Counters are in memory (per process). Behind a reverse proxy set `DASHBOARD_TRUST_PROXY=1` so the real client IP is used: the **last** `X-Forwarded-For` entry (the one your proxy appended) is trusted.
 

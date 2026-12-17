@@ -20,7 +20,7 @@ const PLACEHOLDER_SECRETS = new Set([
 	'dev',
 ]);
 
-const createAttemptsBySession = new Map();
+const createAttempts = new Map();
 
 function tokensCollection() {
 	return mongoose.connection.db.collection('dashboard_api_tokens');
@@ -150,14 +150,20 @@ function tokenPrefix(jwt) {
 	return String(jwt || '').slice(0, 8);
 }
 
+/** Display id shown as "<prefix>…". The JWT header is constant ("eyJhbGci"), so use the start of the signature. */
+function jwtDisplayPrefix(jwt) {
+	return tokenPrefix(String(jwt).split('.')[2]);
+}
+
 async function ensureTokenIndexes() {
 	const col = tokensCollection();
 	await col.createIndex({ jti: 1 }, { unique: true });
 	await col.createIndex({ revoked_at: 1, expires_at: 1 });
 }
 
-function checkCreateRateLimit(sessionId, now = Date.now()) {
-	const runs = (createAttemptsBySession.get(sessionId) || []).filter((t) => now - t < HOUR_MS);
+/** One admin account: callers use the default key, so re-logging in cannot reset the budget. */
+function checkCreateRateLimit(key = 'global', now = Date.now()) {
+	const runs = (createAttempts.get(key) || []).filter((t) => now - t < HOUR_MS);
 	if (runs.length >= MAX_CREATES_PER_HOUR) {
 		const err = new Error('Token creation rate limit');
 		err.status = 429;
@@ -166,11 +172,11 @@ function checkCreateRateLimit(sessionId, now = Date.now()) {
 		throw err;
 	}
 	runs.push(now);
-	createAttemptsBySession.set(sessionId, runs);
+	createAttempts.set(key, runs);
 }
 
 function resetCreateRateLimitForTests() {
-	createAttemptsBySession.clear();
+	createAttempts.clear();
 }
 
 async function listTokens() {
@@ -245,6 +251,7 @@ async function createToken({ label, scopes, expires_in_days, createdBy, env = pr
 		exp,
 	};
 	const jwt = signJwt(payload, secret);
+	const displayPrefix = jwtDisplayPrefix(jwt);
 	const nowDate = new Date();
 
 	await tokensCollection().insertOne({
@@ -254,7 +261,7 @@ async function createToken({ label, scopes, expires_in_days, createdBy, env = pr
 		created_by: createdBy,
 		created_at: nowDate,
 		expires_at: new Date(exp * 1000),
-		token_prefix: tokenPrefix(jwt),
+		token_prefix: displayPrefix,
 	});
 
 	// Re-check after insert to close the TOCTOU window under concurrent creates.
@@ -273,7 +280,7 @@ async function createToken({ label, scopes, expires_in_days, createdBy, env = pr
 		label: cleanLabel,
 		scopes: finalScopes,
 		expires_at: new Date(exp * 1000).toISOString(),
-		token_prefix: tokenPrefix(jwt),
+		token_prefix: displayPrefix,
 	};
 }
 

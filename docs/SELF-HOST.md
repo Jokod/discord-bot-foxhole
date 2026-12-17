@@ -67,6 +67,8 @@ MONGODB_NAME=foxhole-bot
 COMPOSE_PROFILES=with-mongo
 ```
 
+Without `MONGO_ROOT_USERNAME` / `MONGO_ROOT_PASSWORD` the local Mongo starts **without authentication**. Compose publishes it on `127.0.0.1:27017` only (`MONGO_PUBLISH` to change); the bot and dashboard reach it through the internal Compose networks.
+
 Then: `docker compose up -d` (or `docker compose --profile with-mongo up -d`). Compose pulls **both** `ghcr.io/jokod/foxbot` and `mongo:7` (override with `MONGO_IMAGE`).
 
 **CPU without AVX** (common on NAS / older Intel — `Illegal instruction` / “requires AVX”): official **MongoDB 5+ will not run**. Prefer **Atlas**. For local only, pin the last official image without AVX:
@@ -82,7 +84,7 @@ Then recreate the volume (`docker compose down` → `docker volume rm foxbot-mon
 COMPOSE_PROFILES=with-mongo,dashboard
 ```
 
-Dashboard URL: http://127.0.0.1:3847 (or host LAN IP if published — see [Dashboard](#dashboard-stats-localhost)).
+Dashboard URL: http://127.0.0.1:3847 (loopback only by default; set `DASHBOARD_PUBLISH=3847` to publish it on the LAN — see [Dashboard](#dashboard-stats-localhost)).
 
 ### From source (Node)
 
@@ -193,9 +195,9 @@ To post **releases** in an Announcements channel: Discord webhook + **`/github`*
 ## Dashboard (stats, localhost)
 
 Small dashboard (KPIs, charts, guild list, Discord contacts, materials catalog) that reads **your** MongoDB.  
-**By default Compose publishes port `3847` on the host** (all interfaces). For localhost-only, set `DASHBOARD_PUBLISH=127.0.0.1:3847`. Prefer a reverse proxy for HTTPS; do not expose the raw port on the public internet.
+**By default Compose publishes port `3847` on `127.0.0.1` only.** Set `DASHBOARD_PUBLISH=3847` to open it on all interfaces (not recommended without HTTPS). The dashboard speaks **plain HTTP only** (single port, no HTTPS listener): terminate TLS in a reverse proxy (see below) and do not expose the raw port on the public internet.
 
-Protected by **login**. First seed creates `admin` / `admin` (`isDefault`). Data APIs stay locked until **you** change the password in **Settings → Account** — the server never rotates credentials and never logs passwords. Stored hashed in MongoDB (`dashboard_auth`).
+Protected by **login**. First seed creates `admin` / `admin` (`isDefault`), or `admin` with `DASHBOARD_ADMIN_PASSWORD` when set (then the account is not `isDefault`; min. 10 chars). Data APIs stay locked until **you** change the password in **Settings → Account** — the server never rotates credentials and never logs passwords. Stored hashed in MongoDB (`dashboard_auth`).
 
 The dashboard is a **standalone npm project** under [`.dashboard/`](../.dashboard/): Node backend (`server.js`) + Vue 3 frontend (`web/`, built to `dist/`). Chart.js, fonts, and Swagger UI come from npm — no CDN copies.
 
@@ -242,7 +244,7 @@ Optional overrides: `DASHBOARD_SUMMARY_TTL_MS=10000` (cache of the stats summary
 The dashboard stays on **localhost** by default. Auth allows an optional reverse proxy to `127.0.0.1:3847` (do **not** publish the Docker port on `0.0.0.0`).
 
 1. Start the dashboard (`docker compose --profile dashboard up -d` or `make dashboard-start`).
-2. **From localhost**, sign in with `admin` / `admin` and **change the password in Profile** (unlocks data APIs) **before** opening any public proxy.
+2. Set the password **before** opening the proxy: either `DASHBOARD_ADMIN_PASSWORD` in `.env` on the very first start, or sign in with `admin` / `admin` **from the local network** and change it in Profile (unlocks data APIs). The seeded `admin` / `admin` account is **refused from non-private addresses**, and refused for everyone when `DASHBOARD_PUBLIC_ORIGIN` is set without `DASHBOARD_TRUST_PROXY=1` (the proxy address hides the real client).
 3. In `.env`:
    - `DASHBOARD_PUBLIC_ORIGIN=https://stats.your-domain` (required so CSRF Origin matches the public host; also enables `Secure` cookies when the URL is `https://…`)
    - `DASHBOARD_TRUST_PROXY=1` if the proxy sets `X-Forwarded-For` (login rate-limit uses the real client IP; `X-Forwarded-Host` is never trusted)
@@ -282,13 +284,24 @@ See [API.md](API.md). Enable with `DASHBOARD_API=1` + `DASHBOARD_API_JWT_SECRET`
 
 The Contacts tab calls the Discord API (`TOKEN`): owners of guilds **where the bot is still present**, and username resolution. `owner_id` is also stored on `Stats` at join / ready / leave so it remains after departure. Broadcast / leave / blacklist need a valid `TOKEN` as well (Discord REST).
 
+### Exposing the dashboard on the Internet
+
+Optional. The dashboard is only as safe as the layer in front of it:
+
+1. **HTTPS reverse proxy only** — never publish port 3847 directly (`DASHBOARD_PUBLISH` stays on `127.0.0.1`). The dashboard has no TLS of its own.
+2. In `.env`: `DASHBOARD_PUBLIC_ORIGIN=https://…`, `DASHBOARD_TRUST_PROXY=1` (your proxy must **overwrite** `X-Forwarded-For`, not forward the client's), and a strong `DASHBOARD_ADMIN_PASSWORD` (or change the default one locally first).
+3. Leave the optional features off unless needed: `DASHBOARD_API*`, `DASHBOARD_WIKI_SYNC`, `WIKI_SYNC_WRITE`. Use a fresh `DASHBOARD_API_JWT_SECRET` (`openssl rand -hex 32`) if you enable the API.
+4. Check the startup log: lines prefixed `[dashboard] SECURITY:` flag a public origin that is not `https://`, a missing `DASHBOARD_TRUST_PROXY`, or a default account still active.
+5. Mongo must not be reachable from the Internet (Atlas with an IP allowlist, or the loopback-only Compose Mongo).
+
 ### Security
 
-- Login required (session cookie HttpOnly, SameSite=Strict). Default `admin` / `admin` — **you** must change it in Profile (min. 10 chars) before data APIs work. No automatic password rotation; passwords are never written to logs.
-- Credentials stored in MongoDB collection `dashboard_auth` as **scrypt hash + salt** (never plaintext). Sessions are in-memory (container/process restart = re-login).
-- Login rate-limited; CSRF requires `Origin` on POSTs (loopback exempt); sessions cleared on password change; CSP + security headers.
+- Login required (session cookie HttpOnly, SameSite=Strict). Default `admin` / `admin` — **you** must change it in Profile (min. 10 chars) before data APIs work. Set `DASHBOARD_ADMIN_PASSWORD` (min. 10 chars) before the first start to skip the default account; it is only read when no credentials exist yet. No automatic password rotation; passwords are never written to logs.
+- Credentials stored in MongoDB collection `dashboard_auth` as **scrypt hash + salt** (never plaintext). Sessions are in-memory (container/process restart = re-login): 12 h sliding expiry, 7 days maximum, 50 concurrent sessions at most (oldest evicted).
+- Login rate-limited: 8 attempts / 15 min per client IP, and 50 failures / 15 min across **all** clients (then every login returns 429 until the window ends — stops distributed brute force; existing sessions keep working). CSRF requires `Origin` on POSTs (real client loopback exempt, judged on the proxy-forwarded address when `DASHBOARD_TRUST_PROXY=1`); sessions cleared on password change; CSP + security headers; slow-client timeouts (headers 15 s, request 30 s).
+- The seeded `admin` / `admin` account only works from loopback / private (RFC 1918, link-local, ULA) addresses, so an exposed dashboard never accepts it from the Internet.
 - Default bind **127.0.0.1** (`DASHBOARD_HOST`). Docker publishes `127.0.0.1:3847` on the host only and isolates the dashboard Compose network from the bot — use a reverse proxy for remote access.
-- Behind HTTPS: `DASHBOARD_PUBLIC_ORIGIN=https://…` (Secure cookie auto) and usually `DASHBOARD_TRUST_PROXY=1`.
+- Behind HTTPS: `DASHBOARD_PUBLIC_ORIGIN=https://…` (`Secure` cookie and `Strict-Transport-Security` header sent automatically; `DASHBOARD_COOKIE_SECURE=0` turns both off) and usually `DASHBOARD_TRUST_PROXY=1`. Browsers then refuse plain HTTP on that host for a year (HSTS).
 - Same secrets as the bot: do not commit `.env` / `.env.*` (except `.env.dist`).
 
 ---

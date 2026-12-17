@@ -957,7 +957,7 @@ describe('dashboard createHandler', () => {
 			});
 			const createRes = mockRes();
 			await handler({ method: 'POST', url: '/api/profile/tokens' }, createRes);
-			expect(checkCreateRateLimit).toHaveBeenCalledWith('sid');
+			expect(checkCreateRateLimit).toHaveBeenCalledWith();
 			expect(createToken).toHaveBeenCalled();
 			expect(createRes.statusCode).toBe(201);
 

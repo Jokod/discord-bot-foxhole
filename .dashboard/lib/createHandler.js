@@ -330,8 +330,7 @@ function createRequestHandler(deps) {
 			if (!auth.verifyPassword(body.currentPassword, creds.salt, creds.hash)) {
 				return sendJson(res, 403, { error: 'Current password incorrect', code: 'AUTH_FORBIDDEN_PASSWORD' });
 			}
-			const sessionId = auth.sessionIdFromReq(req);
-			checkCreateRateLimit(sessionId);
+			checkCreateRateLimit();
 			const created = await createToken({
 				label: body.label,
 				scopes: body.scopes,

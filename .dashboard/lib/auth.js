@@ -2,6 +2,7 @@
 
 const crypto = require('crypto');
 const { revokeAllTokens } = require('./api/tokens');
+const { isSecureTransport } = require('./secureTransport');
 
 const COOKIE_NAME = 'foxbot_dashboard_sid';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
@@ -13,10 +14,19 @@ const USERNAME_MIN = 3;
 const USERNAME_MAX = 64;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_ATTEMPTS = 8;
+const LOGIN_BUCKETS_PRUNE_AT = 256;
+const LOGIN_PRUNE_EVERY_MS = 60 * 1000;
+/** Failed logins tolerated across ALL clients per window: caps distributed (many-IP) brute force. */
+const LOGIN_GLOBAL_MAX_FAILURES = 50;
 const DEFAULT_USERNAME = 'admin';
+/** A session never outlives this, however active it is (the sliding TTL alone would never expire). */
+const SESSION_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const SESSION_MAX_COUNT = 50;
 
 const sessions = new Map();
 const loginAttempts = new Map();
+let lastLoginPruneAt = 0;
+let globalFailures = { count: 0, resetAt: 0 };
 
 /** Fixed dummy for constant-time username miss (not a real password). */
 const DUMMY_SALT = '00'.repeat(16);
@@ -27,13 +37,35 @@ function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
 	return { salt, hash };
 }
 
+/** Non-blocking variant for unauthenticated paths (scryptSync would stall the event loop). */
+function scryptAsync(password, salt) {
+	return new Promise((resolve, reject) => {
+		crypto.scrypt(String(password), salt, HASH_KEYLEN, SCRYPT_OPTS, (err, key) => {
+			if (err) reject(err);
+			else resolve(key);
+		});
+	});
+}
+
+function derivedKeyMatches(derived, expectedHash) {
+	const expected = Buffer.from(String(expectedHash), 'hex');
+	if (derived.length !== expected.length) return false;
+	return crypto.timingSafeEqual(derived, expected);
+}
+
+async function verifyPasswordAsync(password, salt, expectedHash) {
+	try {
+		return derivedKeyMatches(await scryptAsync(password, salt), expectedHash);
+	}
+	catch {
+		return false;
+	}
+}
+
 function verifyPassword(password, salt, expectedHash) {
 	try {
 		const { hash } = hashPassword(password, salt);
-		const a = Buffer.from(hash, 'hex');
-		const b = Buffer.from(String(expectedHash), 'hex');
-		if (a.length !== b.length) return false;
-		return crypto.timingSafeEqual(a, b);
+		return derivedKeyMatches(Buffer.from(hash, 'hex'), expectedHash);
 	}
 	catch {
 		return false;
@@ -59,6 +91,22 @@ function hostnameFromHostHeader(host) {
 	}
 }
 
+/** Loopback, RFC 1918, link-local and IPv6 unique-local / link-local addresses. */
+function isPrivateAddress(addr) {
+	if (!addr) return false;
+	const a = String(addr).replace(/^::ffff:/i, '').toLowerCase();
+	if (isLoopbackAddress(a)) return true;
+	const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(a);
+	if (m) {
+		const [o1, o2] = [Number(m[1]), Number(m[2])];
+		return o1 === 10
+			|| (o1 === 172 && o2 >= 16 && o2 <= 31)
+			|| (o1 === 192 && o2 === 168)
+			|| (o1 === 169 && o2 === 254);
+	}
+	return /^f[cd][0-9a-f]{2}:/.test(a) || /^fe[89ab][0-9a-f]:/.test(a);
+}
+
 function isLoopbackHost(host) {
 	const hostname = hostnameFromHostHeader(host);
 	return hostname != null && isLoopbackAddress(hostname);
@@ -77,15 +125,46 @@ function clientIp(req) {
 	return req.socket?.remoteAddress || 'unknown';
 }
 
+function isGlobalLoginLocked(now) {
+	return globalFailures.resetAt >= now && globalFailures.count >= LOGIN_GLOBAL_MAX_FAILURES;
+}
+
+function recordLoginFailure(now = Date.now()) {
+	if (globalFailures.resetAt < now) globalFailures = { count: 0, resetAt: now + LOGIN_WINDOW_MS };
+	globalFailures.count += 1;
+}
+
+/**
+ * The seeded admin/admin account may only be used from the local network: an exposed dashboard
+ * must never accept it from the Internet. Without a trusted proxy header the client address of a
+ * proxied request is the proxy's own, so a configured public origin refuses it outright.
+ */
+function defaultLoginAllowed(req, env = process.env) {
+	const publicOrigin = Boolean((env.DASHBOARD_PUBLIC_ORIGIN || '').trim());
+	if (publicOrigin && env.DASHBOARD_TRUST_PROXY !== '1') return false;
+	return isPrivateAddress(clientIp(req));
+}
+
+function pruneLoginAttempts(now) {
+	for (const [ip, entry] of loginAttempts) {
+		if (entry.resetAt < now) loginAttempts.delete(ip);
+	}
+}
+
 function checkLoginRateLimit(req) {
 	const ip = clientIp(req);
 	const now = Date.now();
+	// Throttled: a flood of distinct IPs must not make every check O(n).
+	if (loginAttempts.size >= LOGIN_BUCKETS_PRUNE_AT && now - lastLoginPruneAt >= LOGIN_PRUNE_EVERY_MS) {
+		lastLoginPruneAt = now;
+		pruneLoginAttempts(now);
+	}
 	let entry = loginAttempts.get(ip);
 	if (!entry || entry.resetAt < now) {
 		entry = { count: 0, resetAt: now + LOGIN_WINDOW_MS };
 		loginAttempts.set(ip, entry);
 	}
-	if (entry.count >= LOGIN_MAX_ATTEMPTS) {
+	if (entry.count >= LOGIN_MAX_ATTEMPTS || isGlobalLoginLocked(now)) {
 		const err = new Error('Too many attempts');
 		err.status = 429;
 		err.code = 'AUTH_RATE_LIMIT';
@@ -101,6 +180,8 @@ function clearLoginRateLimit(req) {
 /** Test helper — clears in-memory rate-limit buckets. */
 function resetLoginAttemptsForTests() {
 	loginAttempts.clear();
+	lastLoginPruneAt = 0;
+	globalFailures = { count: 0, resetAt: 0 };
 }
 
 function validatePasswordStrength(password, username) {
@@ -140,19 +221,25 @@ async function ensureDefaultAdmin() {
 	const existing = await col.findOne({ _id: 'credentials' });
 	if (existing) return existing;
 
-	const { salt, hash } = hashPassword('admin');
+	const envPassword = process.env.DASHBOARD_ADMIN_PASSWORD;
+	const hasEnvPassword = typeof envPassword === 'string' && envPassword.length > 0;
+	if (hasEnvPassword) validatePasswordStrength(envPassword, DEFAULT_USERNAME);
+
+	const { salt, hash } = hashPassword(hasEnvPassword ? envPassword : 'admin');
 	const doc = {
 		_id: 'credentials',
 		username: DEFAULT_USERNAME,
 		salt,
 		hash,
-		isDefault: true,
+		isDefault: !hasEnvPassword,
 		updatedAt: new Date(),
 	};
 	await col.insertOne(doc);
 	console.log(
-		`[dashboard] Auth seeded — default user ${DEFAULT_USERNAME} `
-		+ '(change password in Profile before data APIs)',
+		hasEnvPassword
+			? `[dashboard] Auth seeded — user ${DEFAULT_USERNAME} with DASHBOARD_ADMIN_PASSWORD`
+			: `[dashboard] Auth seeded — default user ${DEFAULT_USERNAME} `
+				+ '(change password in Profile before data APIs)',
 	);
 	return doc;
 }
@@ -168,8 +255,19 @@ async function validateLogin(username, password, req) {
 	const userOk = creds && creds.username === String(username || '');
 	const salt = userOk ? creds.salt : DUMMY_SALT;
 	const expected = userOk ? creds.hash : DUMMY_HASH;
-	const passOk = verifyPassword(password, salt, expected);
-	if (!userOk || !passOk) return null;
+	const passOk = await verifyPasswordAsync(password, salt, expected);
+	if (!userOk || !passOk) {
+		recordLoginFailure();
+		return null;
+	}
+	if (creds.isDefault && !defaultLoginAllowed(req)) {
+		console.warn(
+			'[dashboard] default admin login refused from a non-local address — '
+			+ 'set DASHBOARD_ADMIN_PASSWORD or change the password from the local network first',
+		);
+		recordLoginFailure();
+		return null;
+	}
 	clearLoginRateLimit(req);
 	const now = new Date();
 	await authCollection().updateOne(
@@ -263,6 +361,11 @@ function activeSessionCount() {
 function createSession(user, req = null) {
 	const sid = crypto.randomBytes(32).toString('hex');
 	const now = Date.now();
+	pruneExpiredSessions();
+	// Map keeps insertion order: evict the oldest sessions past the cap.
+	while (sessions.size >= SESSION_MAX_COUNT) {
+		sessions.delete(sessions.keys().next().value);
+	}
 	sessions.set(sid, {
 		username: user.username,
 		isDefault: Boolean(user.isDefault),
@@ -303,7 +406,8 @@ function getSession(sid) {
 	}
 	const now = Date.now();
 	session.lastSeenAt = now;
-	session.expiresAt = now + SESSION_TTL_MS;
+	// Sliding TTL, capped by the absolute max age since login.
+	session.expiresAt = Math.min(now + SESSION_TTL_MS, session.createdAt + SESSION_MAX_AGE_MS);
 	return session;
 }
 
@@ -332,12 +436,7 @@ function sessionIdFromReq(req) {
 }
 
 function cookieSecureFlag() {
-	const flag = process.env.DASHBOARD_COOKIE_SECURE;
-	if (flag === '1') return '; Secure';
-	if (flag === '0') return '';
-	const publicOrigin = (process.env.DASHBOARD_PUBLIC_ORIGIN || '').trim().toLowerCase();
-	if (publicOrigin.startsWith('https://')) return '; Secure';
-	return '';
+	return isSecureTransport() ? '; Secure' : '';
 }
 
 function setSessionCookie(res, sid) {
@@ -368,7 +467,8 @@ function requireSession(req) {
 function assertSameOrigin(req) {
 	const origin = req.headers.origin;
 	if (!origin) {
-		if (isLoopbackAddress(req.socket?.remoteAddress)) return;
+		// clientIp: behind a trusted proxy the socket is always the proxy's, never the remote client.
+		if (isLoopbackAddress(clientIp(req))) return;
 		const err = new Error('Origin required');
 		err.status = 403;
 		err.code = 'AUTH_ORIGIN';
@@ -421,6 +521,7 @@ module.exports = {
 	DEFAULT_USERNAME,
 	hashPassword,
 	verifyPassword,
+	verifyPasswordAsync,
 	validatePasswordStrength,
 	ensureDefaultAdmin,
 	getCredentials,
@@ -442,6 +543,8 @@ module.exports = {
 	cookieSecureFlag,
 	trustProxy,
 	isLoopbackAddress,
+	isPrivateAddress,
+	defaultLoginAllowed,
 	isLoopbackHost,
 	devOriginsAllowed,
 	resetLoginAttemptsForTests,

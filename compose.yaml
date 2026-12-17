@@ -8,7 +8,7 @@
 #   MONGODB_URL=mongodb://USER:PASS@mongo:27017/?authSource=admin
 #
 # Pin: FOXBOT_IMAGE_TAG=<semver>  ·  Local build: docker compose up -d --build
-# Profiles: with-mongo  ·  dashboard → http://127.0.0.1:3847
+# Profiles: with-mongo  ·  dashboard → http://127.0.0.1:3847 (loopback only; DASHBOARD_PUBLISH=3847 to open it)
 
 name: foxbot
 
@@ -69,7 +69,7 @@ services:
       DASHBOARD_HOST: 0.0.0.0
       DASHBOARD_PORT: "3847"
     ports:
-      - "${DASHBOARD_PUBLISH:-3847}:3847"
+      - "${DASHBOARD_PUBLISH:-127.0.0.1:3847}:3847"
     networks:
       - dashboard
     depends_on:
@@ -90,7 +90,8 @@ services:
       retries: 3
 
   # Local/dev Mongo only — prefer Atlas (TLS + auth) in production.
-  # Set MONGO_ROOT_USERNAME / MONGO_ROOT_PASSWORD before enabling this profile.
+  # Set MONGO_ROOT_USERNAME / MONGO_ROOT_PASSWORD before enabling this profile:
+  # without them Mongo starts with NO authentication. Published on loopback only by default.
   # CPUs without AVX (many NAS/older Intel): MONGO_IMAGE=mongo:4.4
   mongo:
     profiles:
@@ -100,7 +101,7 @@ services:
     pull_policy: always
     restart: unless-stopped
     ports:
-      - "27017:27017"
+      - "${MONGO_PUBLISH:-127.0.0.1:27017}:27017"
     mem_limit: 1g
     environment:
       MONGO_INITDB_ROOT_USERNAME: ${MONGO_ROOT_USERNAME:-}

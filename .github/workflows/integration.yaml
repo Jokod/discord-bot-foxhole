@@ -35,6 +35,11 @@ jobs:
       - name: Install dashboard dependencies
         run: npm ci --prefix .dashboard
 
+      - name: Dependency audit (production deps)
+        run: |
+          npm audit --omit=dev --audit-level=high
+          npm audit --omit=dev --audit-level=high --prefix .dashboard
+
       - name: Lint
         run: npm run lint
 

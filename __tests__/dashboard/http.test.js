@@ -61,6 +61,31 @@ describe('dashboard http helpers', () => {
 		expect(JSON.parse(res.body)).toEqual({ ok: true });
 	});
 
+	it('sendJson adds HSTS only when served over https', () => {
+		const prev = { o: process.env.DASHBOARD_PUBLIC_ORIGIN, s: process.env.DASHBOARD_COOKIE_SECURE };
+		try {
+			delete process.env.DASHBOARD_PUBLIC_ORIGIN;
+			delete process.env.DASHBOARD_COOKIE_SECURE;
+			const plain = mockRes();
+			helpers.sendJson(plain, 200, {});
+			expect(plain.headers['Strict-Transport-Security']).toBeUndefined();
+
+			process.env.DASHBOARD_PUBLIC_ORIGIN = 'https://stats.example.com';
+			const secure = mockRes();
+			helpers.sendJson(secure, 200, {});
+			expect(secure.headers['Strict-Transport-Security']).toBe('max-age=31536000');
+
+			process.env.DASHBOARD_COOKIE_SECURE = '0';
+			const forcedOff = mockRes();
+			helpers.sendJson(forcedOff, 200, {});
+			expect(forcedOff.headers['Strict-Transport-Security']).toBeUndefined();
+		}
+		finally {
+			if (prev.o === undefined) delete process.env.DASHBOARD_PUBLIC_ORIGIN; else process.env.DASHBOARD_PUBLIC_ORIGIN = prev.o;
+			if (prev.s === undefined) delete process.env.DASHBOARD_COOKIE_SECURE; else process.env.DASHBOARD_COOKIE_SECURE = prev.s;
+		}
+	});
+
 	it('sendUnauthorized returns auth error payload', () => {
 		const res = mockRes();
 		helpers.sendUnauthorized(res);

@@ -243,6 +243,29 @@ describe('dashboard server', () => {
 		log.mockRestore();
 	});
 
+	it('main applique les timeouts anti-slowloris et logue les alertes de sécurité', async () => {
+		const serverObj = { listen: mockListen };
+		mockCreateServer.mockImplementation(() => serverObj);
+		mockEnsureDefaultAdmin.mockResolvedValueOnce({ isDefault: true });
+		process.env.DASHBOARD_PUBLIC_ORIGIN = 'http://stats.example.com';
+		delete process.env.DASHBOARD_TRUST_PROXY;
+		const server = loadServerModule();
+		const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+		const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+		try {
+			await server.main();
+			expect(serverObj.headersTimeout).toBe(15_000);
+			expect(serverObj.requestTimeout).toBe(30_000);
+			expect(warn).toHaveBeenCalledTimes(3);
+			expect(warn).toHaveBeenCalledWith(expect.stringContaining('[dashboard] SECURITY:'));
+		}
+		finally {
+			delete process.env.DASHBOARD_PUBLIC_ORIGIN;
+			log.mockRestore();
+			warn.mockRestore();
+		}
+	});
+
 	it('le serveur HTTP envoie 500 si requestHandler throw', async () => {
 		mockRequestHandler.mockRejectedValueOnce(Object.assign(new Error('boom'), {
 			status: 503,
@@ -260,6 +283,26 @@ describe('dashboard server', () => {
 			error: 'boom',
 			code: 'X',
 			params: { a: 1 },
+		}, {});
+		log.mockRestore();
+		err.mockRestore();
+	});
+
+	it('le serveur HTTP masque le message des erreurs système (code sans status)', async () => {
+		mockRequestHandler.mockRejectedValueOnce(Object.assign(new Error('connect ECONNREFUSED 10.0.0.5:27017'), {
+			code: 'ECONNREFUSED',
+		}));
+		const server = loadServerModule();
+		const log = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+		const err = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+		await server.main();
+		const handler = mockCreateServer.mock.calls[0][0];
+		const res = {};
+		await handler({}, res);
+		expect(mockSendJson).toHaveBeenCalledWith(res, 500, {
+			error: 'Internal error',
+			code: undefined,
+			params: undefined,
 		}, {});
 		log.mockRestore();
 		err.mockRestore();

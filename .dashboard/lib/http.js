@@ -3,6 +3,7 @@
 const fs = require('fs');
 const path = require('path');
 const { DASHBOARD_CSP } = require('./csp');
+const { isSecureTransport } = require('./secureTransport');
 
 const ASSET_TYPES = {
 	'.css': 'text/css; charset=utf-8',
@@ -20,6 +21,11 @@ const IMMUTABLE_CACHE = 'public, max-age=31536000, immutable';
 
 const BUILD_REQUIRED_HTML = '<!DOCTYPE html><html><head><meta charset="utf-8"><title>FoxBot Dashboard</title></head><body><p>Dashboard frontend not built. Run <code>npm install</code> and <code>npm run build</code> in <code>.dashboard/</code>.</p></body></html>';
 
+/** HSTS only when served over HTTPS: once sent, browsers refuse plain HTTP on this host for a year. */
+function hstsHeaders(env = process.env) {
+	return isSecureTransport(env) ? { 'Strict-Transport-Security': 'max-age=31536000' } : {};
+}
+
 function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAssetsDir }) {
 	function sendJson(res, status, body, extraHeaders = {}) {
 		res.writeHead(status, {
@@ -29,6 +35,7 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 			'X-Frame-Options': 'DENY',
 			'Referrer-Policy': 'no-referrer',
 			'Permissions-Policy': 'geolocation=(), microphone=(), camera=()',
+			...hstsHeaders(),
 			...extraHeaders,
 		});
 		res.end(JSON.stringify(body));
@@ -89,6 +96,7 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 			'X-Frame-Options': 'DENY',
 			'Referrer-Policy': 'no-referrer',
 			'Content-Security-Policy': DASHBOARD_CSP,
+			...hstsHeaders(),
 		});
 		res.end(readIndexHtml() ?? BUILD_REQUIRED_HTML);
 	}
@@ -169,4 +177,4 @@ function createHttpHelpers({ indexPath, assetsDir, materialIconsDir, swaggerAsse
 	};
 }
 
-module.exports = { createHttpHelpers, ASSET_TYPES };
+module.exports = { createHttpHelpers, hstsHeaders, ASSET_TYPES };

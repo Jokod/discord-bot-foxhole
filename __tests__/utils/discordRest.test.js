@@ -275,7 +275,7 @@ describe('discordRest', () => {
 			'https://discord.com/api/v10/channels/c1/messages',
 			expect.objectContaining({
 				method: 'POST',
-				body: JSON.stringify({ content: 'hi' }),
+				body: JSON.stringify({ content: 'hi', allowed_mentions: { parse: [] } }),
 			}),
 		);
 

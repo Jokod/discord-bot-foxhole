@@ -17,9 +17,13 @@ const { createPublicDataLoader } = require('./lib/api/public');
 const { adminT } = require('../utils/adminI18n.js');
 const { getAppVersion } = require('../utils/version.js');
 const { validateJwtSecretAtBoot, ensureTokenIndexes } = require('./lib/api/tokens');
+const { getSecurityWarnings } = require('./lib/securityWarnings');
 
 const PORT = Number(process.env.DASHBOARD_PORT) || 3847;
 const HOST = process.env.DASHBOARD_HOST || '127.0.0.1';
+// Slow-client (slowloris) limits; request bodies are capped at 64 KiB.
+const HEADERS_TIMEOUT_MS = 15_000;
+const REQUEST_TIMEOUT_MS = 30_000;
 const DIST = path.join(__dirname, 'dist');
 const INDEX = path.join(DIST, 'index.html');
 const ASSETS_DIR = path.join(DIST, 'assets');
@@ -96,7 +100,10 @@ async function main() {
 
 	const dbName = process.env.MONGODB_NAME || undefined;
 	await mongoose.connect(url, dbName ? { dbName } : undefined);
-	await auth.ensureDefaultAdmin();
+	const credentials = await auth.ensureDefaultAdmin();
+	for (const warning of getSecurityWarnings({ isDefault: Boolean(credentials?.isDefault) })) {
+		console.warn(`[dashboard] SECURITY: ${warning}`);
+	}
 	await ensureTokenIndexes().catch((err) => {
 		console.error('[dashboard] API token indexes failed', err.message || err);
 	});
@@ -109,10 +116,11 @@ async function main() {
 		catch (err) {
 			console.error(err);
 			const status = Number(err.status) || 500;
-			const expose = typeof err.code === 'string' || (status >= 400 && status < 500);
+			// Only app errors (they carry a status) may expose their message; Node/driver errors (ECONNREFUSED, ENOENT…) may leak hosts and paths.
+			const expose = (typeof err.code === 'string' && err.status != null) || (status >= 400 && status < 500);
 			const body = {
 				error: expose ? (err.message || 'Error') : 'Internal error',
-				code: typeof err.code === 'string' ? err.code : undefined,
+				code: expose && typeof err.code === 'string' ? err.code : undefined,
 				params: err.params || undefined,
 			};
 			if (err.retry_after_ms != null) body.retry_after_ms = err.retry_after_ms;
@@ -124,6 +132,8 @@ async function main() {
 		}
 	});
 
+	server.headersTimeout = HEADERS_TIMEOUT_MS;
+	server.requestTimeout = REQUEST_TIMEOUT_MS;
 	server.listen(PORT, HOST, () => {
 		console.log(`[dashboard] http://${HOST}:${PORT}`);
 	});
