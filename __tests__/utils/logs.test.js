@@ -1,93 +1,77 @@
 describe('Logs utility', () => {
-	let Logs;
+	let logs;
+	let mkdir;
+	let appendFile;
 
 	beforeEach(() => {
 		jest.resetModules();
-		Logs = require('../../utils/logs.js');
+		const fs = require('fs');
+		mkdir = jest.spyOn(fs.promises, 'mkdir').mockResolvedValue(undefined);
+		appendFile = jest.spyOn(fs.promises, 'appendFile').mockResolvedValue(undefined);
+		logs = require('../../utils/logs.js');
 	});
 
-	function createInteraction() {
-		const logsMap = new Map();
+	afterEach(() => {
+		jest.restoreAllMocks();
+	});
+
+	function createInteraction(overrides = {}) {
 		return {
-			client: { logs: logsMap },
-			guild: { id: 'guild-123' },
-			member: { guild: { id: 'guild-123', name: 'Test Guild' } },
+			guild: { id: 'guild-123', name: 'Test Guild' },
 			user: { id: 'user-456', username: 'TestUser' },
 			type: 2,
 			message: { type: 1, content: 'test content' },
-			logsMap,
+			...overrides,
 		};
 	}
 
-	it('write() appelle appendFileSync', () => {
-		const interaction = createInteraction();
-		const logs = new Logs(interaction);
-		const appendFileSyncSpy = jest.spyOn(require('fs'), 'appendFileSync').mockImplementation(() => undefined);
+	it('appends one JSON line to the guild log file', async () => {
+		await expect(logs.writeInteractionLog(createInteraction())).resolves.toBe(true);
 
-		logs.write();
-
-		expect(appendFileSyncSpy).toHaveBeenCalled();
-		expect(appendFileSyncSpy.mock.calls[0][1]).toMatch(/"actionType":2/);
-		appendFileSyncSpy.mockRestore();
+		expect(appendFile).toHaveBeenCalledTimes(1);
+		const [file, line] = appendFile.mock.calls[0];
+		expect(file).toMatch(/var[\\/]logs[\\/]guild-123\.log$/);
+		expect(line.endsWith('\n')).toBe(true);
+		expect(JSON.parse(line)).toMatchObject({
+			guildId: 'guild-123',
+			guildName: 'Test Guild',
+			userId: 'user-456',
+			username: 'TestUser',
+			actionType: 2,
+			message: { type: 1, content: 'test content' },
+		});
 	});
 
-	it('getInfos() retourne les infos formatées', () => {
-		const interaction = createInteraction();
-		const logs = new Logs(interaction);
+	it('writes empty message fields when the interaction has no message', async () => {
+		await logs.writeInteractionLog(createInteraction({ message: undefined }));
 
-		const infos = logs.getInfos();
-
-		expect(infos.guildId).toBe('guild-123');
-		expect(infos.guildName).toBe('Test Guild');
-		expect(infos.userId).toBe('user-456');
-		expect(infos.username).toBe('TestUser');
-		expect(infos.dateAndHourUTC).toBeDefined();
+		const entry = JSON.parse(appendFile.mock.calls[0][1]);
+		expect(entry.message).toEqual({});
 	});
 
-	it('getMessage() retourne type et content', () => {
-		const interaction = createInteraction();
-		const logs = new Logs(interaction);
+	it('ignores interactions outside a guild', async () => {
+		await expect(logs.writeInteractionLog(createInteraction({ guild: null }))).resolves.toBe(false);
+		await expect(logs.writeInteractionLog(undefined)).resolves.toBe(false);
 
-		const msg = logs.getMessage({ type: 0, content: 'hello' });
-
-		expect(msg).toEqual({ type: 0, content: 'hello' });
+		expect(mkdir).not.toHaveBeenCalled();
+		expect(appendFile).not.toHaveBeenCalled();
 	});
 
-	it('getMessage() gère message null', () => {
-		const interaction = createInteraction();
-		const logs = new Logs(interaction);
+	it('creates the directory once', async () => {
+		await logs.writeInteractionLog(createInteraction());
+		await logs.writeInteractionLog(createInteraction());
 
-		const msg = logs.getMessage(null);
-
-		expect(msg).toEqual({ type: undefined, content: undefined });
+		expect(mkdir).toHaveBeenCalledTimes(1);
+		expect(mkdir).toHaveBeenCalledWith(logs.LOG_DIRECTORY, { recursive: true });
+		expect(appendFile).toHaveBeenCalledTimes(2);
 	});
 
-	it('clear() réinitialise le fichier', () => {
-		const interaction = createInteraction();
-		const logs = new Logs(interaction);
-		const writeFileSyncSpy = jest.spyOn(require('fs'), 'writeFileSync').mockImplementation(() => undefined);
+	it('retries the directory creation after a failure', async () => {
+		mkdir.mockRejectedValueOnce(new Error('EACCES'));
 
-		logs.clear();
+		await expect(logs.writeInteractionLog(createInteraction())).rejects.toThrow('EACCES');
+		await expect(logs.writeInteractionLog(createInteraction())).resolves.toBe(true);
 
-		expect(writeFileSyncSpy).toHaveBeenCalledWith(expect.stringContaining('guild-123'), '', 'utf-8');
-		writeFileSyncSpy.mockRestore();
-	});
-
-	it('constructor crée le répertoire et le fichier log s ils n existent pas', () => {
-		const fs = require('fs');
-		const existsSyncSpy = jest.spyOn(fs, 'existsSync').mockReturnValue(false);
-		const mkdirSyncSpy = jest.spyOn(fs, 'mkdirSync').mockImplementation(() => undefined);
-		const writeFileSyncSpy = jest.spyOn(fs, 'writeFileSync').mockImplementation(() => undefined);
-		const interaction = createInteraction();
-
-		new Logs(interaction);
-
-		expect(mkdirSyncSpy).toHaveBeenCalledWith(expect.any(String), { recursive: true });
-		expect(writeFileSyncSpy).toHaveBeenCalledWith(expect.stringContaining('guild-123'), '', 'utf-8');
-		expect(interaction.logsMap.has('guild-123')).toBe(true);
-
-		existsSyncSpy.mockRestore();
-		mkdirSyncSpy.mockRestore();
-		writeFileSyncSpy.mockRestore();
+		expect(mkdir).toHaveBeenCalledTimes(2);
 	});
 });

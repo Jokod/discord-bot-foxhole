@@ -38,6 +38,5 @@ const OrderLine = mongoose.Schema({
 });
 
 OrderLine.index({ guild_id: 1, board_id: 1, line_id: 1 }, { unique: true });
-OrderLine.index({ guild_id: 1, board_id: 1 });
 
 module.exports = mongoose.model('OrderLine', OrderLine);

@@ -79,6 +79,20 @@ describe('selectInteraction event', () => {
 		consoleSpy.mockRestore();
 	});
 
+	it('répond COMMAND_EXECUTE_ERROR si la lecture du serveur échoue', async () => {
+		mockServerFindOne.mockRejectedValue(new Error('mongo down'));
+		const mockExecute = jest.fn();
+		const interaction = createInteraction();
+		interaction.client.selectCommands.set('select_material', { execute: mockExecute, init: true });
+		const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+		await selectInteraction.execute(interaction);
+
+		expect(mockExecute).not.toHaveBeenCalled();
+		expect(interaction.reply).toHaveBeenCalledWith(v2Text('COMMAND_EXECUTE_ERROR', { ephemeral: true }));
+		consoleSpy.mockRestore();
+	});
+
 	it('editReply COMMAND_EXECUTE_ERROR si deferred sans reply', async () => {
 		const mockExecute = jest.fn().mockRejectedValue(new Error('Boom'));
 		const editReply = jest.fn().mockResolvedValue(undefined);

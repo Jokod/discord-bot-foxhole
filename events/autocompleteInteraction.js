@@ -25,13 +25,13 @@ module.exports = {
 
 		if (!request) return;
 
-		const server = await Server.findOne({ guild_id: guildId });
-
-		if (request.init && !server) {
-			return interaction.respond([]);
-		}
-
 		try {
+			const server = await Server.findOne({ guild_id: guildId });
+
+			if (request.init && !server) {
+				return await interaction.respond([]);
+			}
+
 			await request.execute(interaction);
 		}
 		catch (err) {

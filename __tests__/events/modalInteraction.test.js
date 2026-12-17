@@ -76,6 +76,20 @@ describe('modalInteraction event', () => {
 		consoleSpy.mockRestore();
 	});
 
+	it('répond COMMAND_EXECUTE_ERROR si la lecture du serveur échoue', async () => {
+		mockServerFindOne.mockRejectedValue(new Error('mongo down'));
+		const mockExecute = jest.fn();
+		const interaction = createInteraction();
+		interaction.client.modalCommands.set('test_modal', { execute: mockExecute, init: true });
+		const consoleSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+
+		await modalInteraction.execute(interaction);
+
+		expect(mockExecute).not.toHaveBeenCalled();
+		expect(interaction.reply).toHaveBeenCalledWith(v2Text('COMMAND_EXECUTE_ERROR', { ephemeral: true }));
+		consoleSpy.mockRestore();
+	});
+
 	it('utilise followUp si la commande a déjà répondu avant l\'erreur', async () => {
 		const mockExecute = jest.fn().mockRejectedValue(new Error('Boom'));
 		const interaction = createInteraction({ replied: true });

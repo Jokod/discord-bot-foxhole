@@ -9,7 +9,7 @@
 	"main": "bot.js",
 	"scripts": {
 		"start": "node bot.js",
-		"dev": "nodemon bot.js",
+		"dev": "node --watch bot.js",
 		"lint": "eslint . && npm run lint --prefix .dashboard",
 		"fix": "eslint --fix . && npm run fix --prefix .dashboard",
 		"test": "jest",

@@ -71,6 +71,5 @@ const OrderBoard = mongoose.Schema({
 });
 
 OrderBoard.index({ guild_id: 1, channel_id: 1, name: 1 }, { unique: true });
-OrderBoard.index({ guild_id: 1, channel_id: 1 });
 
 module.exports = mongoose.model('OrderBoard', OrderBoard);

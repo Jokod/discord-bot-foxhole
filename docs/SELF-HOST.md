@@ -97,7 +97,7 @@ Edit `.env` (see [Environment variables](#environment-variables)), then:
 
 ```bash
 npm run start    # production
-npm run dev      # development (nodemon)
+npm run dev      # development (node --watch)
 ```
 
 ### Discord invite

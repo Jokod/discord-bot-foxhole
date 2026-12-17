@@ -91,7 +91,7 @@ These stats include Discord IDs (guild and server owner). They are used for main
 
 ### 1.8 Interaction logs (files)
 
-On the host machine, each interaction may append a line to `var/logs/<guildId>.log`, including timestamp, guild ID / name, user ID / username, and, when present, content attached to the Discord component message.
+On the host machine, each command, button, select menu or modal interaction in a server may append a line to `var/logs/<guildId>.log` (autocomplete requests are not logged), including timestamp, guild ID / name, user ID / username, and, when present, content attached to the Discord component message.
 
 ---
 

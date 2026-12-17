@@ -76,4 +76,18 @@ describe('Stockpile Model', () => {
 			expect(doc.deleted).toBe(true);
 		});
 	});
+
+	describe('Indexes', () => {
+		const hasIndex = (fields, unique = false) => Stockpile.schema.indexes().some(([keys, opts]) => (
+			JSON.stringify(keys) === JSON.stringify(fields) && Boolean(opts?.unique) === unique
+		));
+
+		it('keeps the unique (server_id, id) index that protects id allocation', () => {
+			expect(hasIndex({ server_id: 1, id: 1 }, true)).toBe(true);
+		});
+
+		it('indexes (deleted, expiresAt) for the expiry reminder scan', () => {
+			expect(hasIndex({ deleted: 1, expiresAt: 1 })).toBe(true);
+		});
+	});
 });

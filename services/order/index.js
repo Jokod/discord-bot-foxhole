@@ -11,7 +11,7 @@ const {
 	DEFAULT_PRIORITY,
 	normalizePriority,
 	nextPriority,
-	getPrioritySortRank,
+	sortLinesByPriority,
 } = require('../../utils/material-priority.js');
 const { isValidOrderKind } = require('../../utils/order-kinds.js');
 const { MAX_ORDER_LINES } = require('../../utils/order-limits.js');
@@ -371,20 +371,12 @@ async function createLine(board, { name, category, target, ownerId, priority }) 
 	return line;
 }
 
-function sortLines(lines) {
-	return [...(lines || [])].sort((a, b) => {
-		const rank = getPrioritySortRank(a.priority) - getPrioritySortRank(b.priority);
-		if (rank !== 0) return rank;
-		return Number(a.line_id) - Number(b.line_id);
-	});
-}
-
 async function listLines(board) {
 	const lines = await OrderLine.find({
 		guild_id: board.guild_id,
 		board_id: String(board._id),
 	}).lean();
-	return sortLines(lines);
+	return sortLinesByPriority(lines);
 }
 
 module.exports = {
@@ -410,7 +402,6 @@ module.exports = {
 	createLine,
 	countLines,
 	listLines,
-	sortLines,
 	resolveOperationTitle,
 	refreshOrderBoard,
 	refreshOrderBoardDebounced,

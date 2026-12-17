@@ -11,6 +11,7 @@ const {
 	getPriorityArrow,
 	nextPriority,
 	getPrioritySortRank,
+	sortLinesByPriority,
 } = require('../../utils/material-priority.js');
 
 describe('material-priority', () => {
@@ -52,5 +53,22 @@ describe('material-priority', () => {
 		expect(getPrioritySortRank('high')).toBe(0);
 		expect(getPrioritySortRank('neutral')).toBe(1);
 		expect(getPrioritySortRank('low')).toBe(2);
+	});
+
+	it('sortLinesByPriority trie par priorité puis par id numérique', () => {
+		const sorted = sortLinesByPriority([
+			{ line_id: '10', priority: 'low' },
+			{ line_id: '2', priority: 'high' },
+			{ line_id: '9', priority: 'high' },
+			{ line_id: '3', priority: 'neutral' },
+		]);
+		expect(sorted.map((l) => l.line_id)).toEqual(['2', '9', '3', '10']);
+	});
+
+	it('sortLinesByPriority accepte null sans muter l\'entrée', () => {
+		expect(sortLinesByPriority(null)).toEqual([]);
+		const input = [{ line_id: '2' }, { line_id: '1' }];
+		sortLinesByPriority(input);
+		expect(input.map((l) => l.line_id)).toEqual(['2', '1']);
 	});
 });
