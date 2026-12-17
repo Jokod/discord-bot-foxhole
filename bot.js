@@ -12,6 +12,7 @@ const getFiles = require('./utils/getFiles');
 const { BOT_INVITE_PERMISSIONS } = require('./utils/constants.js');
 const { Server, OrderBoard, Operation } = require('./data/models.js');
 const Translate = require('./utils/translations.js');
+const { adminT } = require('./utils/adminI18n.js');
 const { registerProcessAlerts, registerMongoAlerts, reportMongoStartupAttempt } = require('./utils/monitoring.js');
 
 const configureDns = () => {
@@ -20,7 +21,7 @@ const configureDns = () => {
 		dns.setDefaultResultOrder('ipv4first');
 	}
 	catch {
-		console.warn('Unable to set DNS result order, continuing with default behavior.');
+		console.warn(adminT('LOG_DNS_ORDER_FAILED'));
 	}
 };
 
@@ -31,10 +32,7 @@ const assertRequiredEnv = () => {
 	const missing = REQUIRED_ENV.filter((key) => !process.env[key] || String(process.env[key]).trim() === '');
 	if (missing.length === 0) return;
 
-	console.error(
-		`[foxbot] Missing required environment variable(s): ${missing.join(', ')}. `
-		+ 'Copy .env.dist to .env and fill values, or pass them to the container (Compose env_file / runtime env).',
-	);
+	console.error(adminT('LOG_MISSING_ENV', { vars: missing.join(', ') }));
 	process.exit(1);
 };
 
@@ -121,7 +119,7 @@ const registerSlashCommands = async () => {
 	];
 
 	try {
-		console.log(`Started refreshing application (/) commands in ${process.env.APP_ENV}...`);
+		console.log(adminT('LOG_COMMANDS_REFRESHING', { env: process.env.APP_ENV }));
 
 		const route = process.env.APP_ENV === 'dev'
 			? Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.TEST_GUILD_ID)
@@ -132,14 +130,15 @@ const registerSlashCommands = async () => {
 			{ body: commandJsonData },
 		);
 
-		console.log(`Successfully reloaded application (/) commands in ${process.env.APP_ENV}.`);
+		console.log(adminT('LOG_COMMANDS_RELOADED', { env: process.env.APP_ENV }));
 	}
 	catch (error) {
 		if (error.code === 50001) {
-			console.error('❌ Erreur: Le bot n\'a pas les permissions pour enregistrer les commandes slash.');
-			console.error('📝 Solution: Réinvitez le bot avec les scopes "bot" ET "applications.commands"');
-			console.error(`🔗 URL d'invitation: https://discord.com/api/oauth2/authorize?client_id=${process.env.CLIENT_ID}&permissions=${BOT_INVITE_PERMISSIONS}&scope=bot%20applications.commands`);
-			console.error('\n⚠️  Alternative: Changez APP_ENV=prod dans .env pour utiliser les commandes globales (prend 1h à se synchroniser)');
+			const inviteUrl = `https://discord.com/api/oauth2/authorize?client_id=${process.env.CLIENT_ID}&permissions=${BOT_INVITE_PERMISSIONS}&scope=bot%20applications.commands`;
+			console.error(adminT('LOG_COMMANDS_PERMISSION_ERROR'));
+			console.error(adminT('LOG_COMMANDS_PERMISSION_FIX'));
+			console.error(adminT('LOG_COMMANDS_INVITE_URL', { url: inviteUrl }));
+			console.error(`\n${adminT('LOG_COMMANDS_PERMISSION_ALT')}`);
 		}
 		else {
 			console.error(error);
@@ -177,26 +176,26 @@ const connectToMongoWithRetry = async () => {
 				dbName: process.env.MONGODB_NAME,
 				serverSelectionTimeoutMS: 15000,
 			});
-			console.log('Connected to MongoDB');
+			console.log(adminT('LOG_MONGO_CONNECTED'));
 			reportMongoStartupAttempt(attempt);
 			try {
 				await OrderBoard.syncIndexes();
 			}
 			catch (indexErr) {
-				console.error('Failed to sync OrderBoard indexes:', indexErr.message);
+				console.error(adminT('LOG_MONGO_INDEX_SYNC_FAILED', { model: 'OrderBoard' }), indexErr.message);
 			}
 			try {
 				await Operation.syncIndexes();
 			}
 			catch (indexErr) {
-				console.error('Failed to sync Operation indexes:', indexErr.message);
+				console.error(adminT('LOG_MONGO_INDEX_SYNC_FAILED', { model: 'Operation' }), indexErr.message);
 			}
 			return;
 		}
 		catch (error) {
 			const retryDelayMs = Math.min(60000, 5000 * attempt);
 			console.error(
-				`Failed to connect to MongoDB (attempt ${attempt}). Retrying in ${Math.floor(retryDelayMs / 1000)}s...`,
+				adminT('LOG_MONGO_CONNECT_FAILED', { attempt, seconds: Math.floor(retryDelayMs / 1000) }),
 				error.message,
 			);
 			reportMongoStartupAttempt(attempt, error);
@@ -217,7 +216,7 @@ const startBot = async () => {
 		await client.login(process.env.TOKEN);
 	}
 	catch (error) {
-		console.error('Fatal startup error', error);
+		console.error(adminT('LOG_STARTUP_FATAL'), error);
 		process.exit(1);
 	}
 };

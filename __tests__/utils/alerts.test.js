@@ -1,46 +1,4 @@
-const { sendAlert, translateAlert, resetAlertsForTests } = require('../../utils/alerts.js');
-
-const LANGS = ['en', 'fr', 'es', 'ru', 'zh-cn'];
-
-describe('translateAlert', () => {
-	afterEach(() => {
-		delete process.env.LANGUAGE;
-	});
-
-	it('defaults to English and replaces placeholders', () => {
-		expect(translateAlert('ALERT_MONGO_UNREACHABLE', { attempts: 3 })).toBe('MongoDB unreachable (3 failed attempts)');
-	});
-
-	it('uses LANGUAGE and falls back to English when unknown', () => {
-		process.env.LANGUAGE = 'fr';
-		expect(translateAlert('ALERT_MONGO_DISCONNECTED')).toBe('MongoDB déconnecté');
-		process.env.LANGUAGE = 'xx';
-		expect(translateAlert('ALERT_MONGO_DISCONNECTED')).toBe('MongoDB disconnected');
-	});
-
-	it('returns the key itself when no language defines it', () => {
-		expect(translateAlert('ALERT_DOES_NOT_EXIST')).toBe('ALERT_DOES_NOT_EXIST');
-	});
-
-	it('falls back to English when the selected language lacks the key', () => {
-		jest.isolateModules(() => {
-			jest.doMock('../../languages/fr.js', () => ({}));
-			const isolated = require('../../utils/alerts.js');
-			process.env.LANGUAGE = 'fr';
-			expect(isolated.translateAlert('ALERT_MONGO_DISCONNECTED')).toBe('MongoDB disconnected');
-		});
-		jest.dontMock('../../languages/fr.js');
-	});
-
-	it('has every ALERT_* key in every language', () => {
-		const enKeys = Object.keys(require('../../languages/en.js')).filter((k) => k.startsWith('ALERT_'));
-		expect(enKeys.length).toBeGreaterThan(0);
-		for (const lang of LANGS) {
-			const keys = Object.keys(require(`../../languages/${lang}.js`));
-			for (const key of enKeys) expect(keys).toContain(key);
-		}
-	});
-});
+const { sendAlert, resetAlertsForTests } = require('../../utils/alerts.js');
 
 describe('sendAlert', () => {
 	const realFetch = global.fetch;

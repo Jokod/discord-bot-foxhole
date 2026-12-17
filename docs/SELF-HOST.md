@@ -127,6 +127,8 @@ Reference: [`.env.dist`](../.env.dist).
 | `TEST_GUILD_ID` | recommended in `dev` | Test guild |
 | `APP_ENV` | yes | `dev` or `prod` |
 | `TZ` | no | Timezone (e.g. `Europe/Paris`) |
+| `LANGUAGE` | no | Language of console logs and operator alerts: `en` (default), `fr`, `es`, `ru`, `zh-cn` (POSIX values such as `fr_FR.UTF-8` also work). Server messages follow each guild's own language |
+| `ALERT_WEBHOOK_URL` | no | Discord webhook (private channel) that receives operator alerts: MongoDB down > 30 s or unreachable at startup, unhandled rejections (except Discord API errors), crashes. Unset = logs only |
 | `BLOCKED_GUILD_IDS` | no | Comma-separated guild IDs the bot must leave / refuse (env blocklist; not removable from the dashboard UI) |
 | `GITHUB_URL` | no | Shown in `/about` |
 | `GITHUB_ISSUES_URL` | no | Issues link override (default `GITHUB_URL/issues/new`) |

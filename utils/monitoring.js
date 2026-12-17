@@ -2,6 +2,7 @@
 
 const mongoose = require('mongoose');
 const { sendAlert } = require('./alerts.js');
+const { adminT } = require('./adminI18n.js');
 
 /** Failed startup connection attempts before the first alert is sent. */
 const MONGO_ALERT_AFTER_ATTEMPTS = 3;
@@ -30,7 +31,7 @@ function registerProcessAlerts() {
 	processHooksRegistered = true;
 
 	process.on('unhandledRejection', (reason) => {
-		console.error('Unhandled rejection:', reason);
+		console.error(adminT('LOG_UNHANDLED_REJECTION'), reason);
 		// Discord API errors (missing access, deleted message, expired interaction...) are caused by
 		// guild/user state, not by the bot: logged only.
 		if (isDiscordApiError(reason)) return;
@@ -38,7 +39,7 @@ function registerProcessAlerts() {
 	});
 
 	process.on('uncaughtException', async (err) => {
-		console.error('Uncaught exception:', err);
+		console.error(adminT('LOG_UNCAUGHT_EXCEPTION'), err);
 		await sendAlert('ALERT_UNCAUGHT_EXCEPTION', { detail: err?.stack ?? String(err), cooldownMs: 0 });
 		process.exit(1);
 	});
@@ -58,7 +59,7 @@ function registerMongoAlerts() {
 	let outageAlerted = false;
 
 	mongoose.connection.on('disconnected', () => {
-		console.error('MongoDB disconnected');
+		console.error(adminT('LOG_MONGO_DISCONNECTED'));
 		if (graceTimer) return;
 		graceTimer = setTimeout(() => {
 			graceTimer = null;
@@ -69,10 +70,10 @@ function registerMongoAlerts() {
 		graceTimer.unref?.();
 	});
 	mongoose.connection.on('error', (err) => {
-		console.error('MongoDB connection error:', err.message);
+		console.error(adminT('LOG_MONGO_ERROR'), err.message);
 	});
 	mongoose.connection.on('reconnected', () => {
-		console.log('MongoDB reconnected');
+		console.log(adminT('LOG_MONGO_RECONNECTED'));
 		clearTimeout(graceTimer);
 		graceTimer = null;
 		if (!outageAlerted) return;
